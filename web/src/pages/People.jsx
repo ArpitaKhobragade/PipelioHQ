@@ -191,7 +191,7 @@ export default function People() {
         )}
         {!loading && data.total === 0 ? (
           <Empty icon={UsersIcon} title={nFilters || q || view ? 'No one matches these filters' : 'No people discovered yet'} action={!(nFilters || q || view) && <button className="btn primary" onClick={() => nav('/companies')}>Add companies</button>}>
-            {nFilters || q || view ? 'Loosen the filters or clear the search.' : 'People appear here as soon as the research for each company finds them. Make sure Serper is configured in Settings.'}
+            {nFilters || q || view ? 'Loosen the filters or clear the search.' : 'People appear here as soon as the research for each company finds them. Make sure SERPER_API_KEY is set on the server (see Settings → Serper search).'}
           </Empty>
         ) : (
           <div className="table-wrap">

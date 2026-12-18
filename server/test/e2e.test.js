@@ -69,10 +69,21 @@ test('auth: setup, protected API, login', async () => {
 });
 
 test('settings: secrets encrypted and never returned; no Hunter/email settings; Serper test is a real request', async () => {
-  await api('PUT', '/api/settings', { values: { search_delay_ms: 0, concurrency: 2, google_client_id: 'cid' }, secrets: { serper_key: 'test-serper-key', google_client_secret: 'csecret' } });
+  // the Serper key comes ONLY from the SERPER_API_KEY environment variable
+  delete process.env.SERPER_API_KEY;
+  const missing = await api('POST', '/api/settings/test', { what: 'search' });
+  assert.equal(missing.ok, false);
+  assert.match(missing.message, /administrator needs to set the SERPER_API_KEY environment variable in Render/);
+  assert.equal((await api('GET', '/api/settings')).status.search, false);
+  process.env.SERPER_API_KEY = 'test-serper-key';
+  // a key sent through the API is ignored and never stored
+  await api('PUT', '/api/settings', { values: { search_delay_ms: 0, concurrency: 2, google_client_id: 'cid' }, secrets: { serper_key: 'attacker-key', google_client_secret: 'csecret' } });
   const s = await api('GET', '/api/settings');
-  assert.equal(s.secrets.serper_key.set, true);
-  assert.ok(!JSON.stringify(s).includes('test-serper-key'));
+  assert.equal(s.status.search, true);
+  assert.equal(s.secrets.serper_key, undefined, 'no editable Serper secret exists');
+  assert.ok(!JSON.stringify(s).includes('test-serper-key') && !JSON.stringify(s).includes('attacker-key'));
+  const { query } = await import('../lib/db.js');
+  assert.equal((await query("SELECT 1 FROM settings WHERE key='serper_key'")).length, 0, 'never persisted in the database');
   assert.ok(!/hunter|email_lookups|public_email/i.test(JSON.stringify(s)), 'no email/Hunter settings remain');
   const t = await api('POST', '/api/settings/test', { what: 'search' });
   assert.equal(t.ok, true, t.message);
@@ -203,7 +214,7 @@ test('cached search is reused; a deliberate fresh search is separate and counted
 });
 
 test('errors: invalid key, quota and missing key are explained and visible; a rejected key is not retried', async () => {
-  await api('PUT', '/api/settings', { secrets: { serper_key: 'wrong' } });
+  process.env.SERPER_API_KEY = 'wrong';
   const bad = await api('POST', '/api/settings/test', { what: 'search' });
   assert.equal(bad.ok, false);
   assert.match(bad.message, /rejected the API key/);
@@ -218,16 +229,18 @@ test('errors: invalid key, quota and missing key are explained and visible; a re
   assert.equal(serper.queries.length, before, 'the stand-in only logs accepted queries');
   const issues = await api('GET', '/api/issues');
   assert.ok(issues.services.some((x) => x.service === 'search' && /rejected/.test(x.last_error)));
-  await api('PUT', '/api/settings', { secrets: { serper_key: 'quota-key' } });
-  assert.match((await api('POST', '/api/settings/test', { what: 'search' })).message, /quota or credits are exhausted/);
-  await api('PUT', '/api/settings', { secrets: { serper_key: null } });
+  process.env.SERPER_API_KEY = 'quota-key';
+  const q = await api('POST', '/api/settings/test', { what: 'search' });
+  assert.match(q.message, /quota or credits are exhausted/);
+  assert.ok(!q.message.includes('quota-key'));
+  delete process.env.SERPER_API_KEY;
   const used1 = (await api('GET', `/api/companies/${results.deadId}`)).company.searches_used;
   await api('POST', `/api/companies/${results.deadId}/research`, { fresh: false });
   await waitFor(async () => finished(results.deadId), { label: 'nokey' });
   const d = (await api('GET', `/api/companies/${results.deadId}`)).company;
-  assert.match(d.error, /Serper is not configured/);
+  assert.match(d.error, /Serper is not configured.*SERPER_API_KEY/);
   assert.equal(d.searches_used, used1, 'no key → no request');
-  await api('PUT', '/api/settings', { secrets: { serper_key: 'test-serper-key' } });
+  process.env.SERPER_API_KEY = 'test-serper-key';
   assert.equal((await api('POST', '/api/settings/test', { what: 'search' })).ok, true);
   assert.ok(!(await api('GET', '/api/issues')).services.some((x) => x.service === 'search'), 'issue clears after a successful call');
 });

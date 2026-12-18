@@ -69,9 +69,11 @@ function SearchTab({ S }) {
   return (
     <Section title="Serper (Google search)" sub="Each company gets exactly ONE Serper request. Its result is saved and reused, so re-processing a company costs nothing unless you deliberately run a fresh search. LinkedIn itself is never scraped." status={<Chip tone={s.status.search ? 'ok' : 'warn'}>{s.status.search ? 'Configured' : 'Not configured'}</Chip>}
       footer={<><button className="btn primary" onClick={() => save()} disabled={!dirty}><Check size={15} />Save</button><TestButton what="search" ok={s.status.search && !dirty} /></>}>
-      <Secret label="Serper API key" name="serper_key" s={s} draft={draftS} setDraft={setDraftS} />
+      {s.status.search
+        ? <div className="notice"><span>The Serper API key is loaded from the server's <code>SERPER_API_KEY</code> environment variable. It is never shown in the browser or saved in the app. To change it, update the variable in Render and redeploy.</span></div>
+        : <div className="notice warn"><span><b>Serper is not configured.</b> The administrator needs to set the <code>SERPER_API_KEY</code> environment variable in Render (service → Environment) and redeploy. Until then, only company websites are crawled and no Google search is made.</span></div>}
       <label className="field" style={{ maxWidth: 260 }}>Results requested per search<input type="number" min="1" max="20" value={val('results_per_search')} onChange={setVal('results_per_search')} /><span className="hint">Serper may charge more credits for larger result counts — check your plan.</span></label>
-      <Steps><li>Create an account at <a href="https://serper.dev" target="_blank" rel="noreferrer">serper.dev</a> (free credits included).</li><li>Open the dashboard and copy your API key.</li><li>Paste it above, Save, then press “Test connection”. The test itself uses one request and is counted in API usage.</li></Steps>
+      <Steps><li>Get a key at <a href="https://serper.dev" target="_blank" rel="noreferrer">serper.dev</a> (free credits included).</li><li>In Render open your service → Environment, add <code>SERPER_API_KEY</code> and save (this redeploys).</li><li>Press “Test connection”. The test uses one request and is counted in API usage.</li></Steps>
       <div className="notice"><span>Invalid keys, exhausted credits and rate limits are reported in plain language on the company and in the dashboard. A rejected key is not retried.</span></div>
     </Section>
   );

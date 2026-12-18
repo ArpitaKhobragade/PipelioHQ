@@ -21,8 +21,9 @@ export function decrypt(blob) {
 }
 
 // secret keys may also come from the environment (env wins when the DB value is empty)
+// The Serper key is NEVER stored in the database or editable in the UI: it is read only from the SERPER_API_KEY environment variable.
+export const serperKey = () => String(process.env.SERPER_API_KEY || '').trim();
 export const SECRET_KEYS = {
-  serper_key: 'SERPER_API_KEY',
   ai_key: 'ANTHROPIC_API_KEY',
   google_client_secret: 'GOOGLE_CLIENT_SECRET',
   google_refresh_token: null,
@@ -57,7 +58,7 @@ let cache = null;
 let cacheAt = 0;
 
 export async function loadSettings(force = false) {
-  if (!force && cache && Date.now() - cacheAt < 3000) return cache;
+  if (!force && cache && Date.now() - cacheAt < 3000) { cache.serper_key = serperKey(); return cache; }
   const rows = await query('SELECT key, value, secret FROM settings');
   const out = { ...DEFAULTS };
   for (const [k, env] of Object.entries(PLAIN_ENV)) if (process.env[env]) out[k] = process.env[env];
@@ -69,6 +70,8 @@ export async function loadSettings(force = false) {
     out[r.key] = v;
   }
   for (const [k, env] of Object.entries(SECRET_KEYS)) if (!out[k] && env && process.env[env]) out[k] = process.env[env];
+  out.serper_key = serperKey(); // environment only; any value saved by an older version is ignored
+  if (rows.some((r) => r.key === 'serper_key')) await query("DELETE FROM settings WHERE key='serper_key'").catch(() => {});
   cache = out;
   cacheAt = Date.now();
   return out;

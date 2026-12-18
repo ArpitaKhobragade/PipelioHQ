@@ -1,11 +1,18 @@
 import crypto from 'node:crypto';
 import { ENDPOINTS } from './config.js';
-import { loadSettings } from './settings.js';
+import { loadSettings, serperKey } from './settings.js';
 import { query, one } from './db.js';
 import { sleep, withRetry, cleanText } from './util.js';
 
 export class NotConfigured extends Error {
-  constructor(what) { super(`${what} is not configured. Add it in Settings → Integrations.`); this.code = 'NOT_CONFIGURED'; }
+  constructor(what, message) { super(message || `${what} is not configured. Add it in Settings → Integrations.`); this.code = 'NOT_CONFIGURED'; }
+}
+export const SERPER_MISSING = 'The Serper API key is not configured. The administrator needs to set the SERPER_API_KEY environment variable in Render (service → Environment) and redeploy.';
+
+// Never let the Serper key appear in a message, log line or API response.
+export function redact(text) {
+  const k = serperKey();
+  return k && k.length >= 4 ? String(text ?? '').split(k).join('[redacted]') : String(text ?? '');
 }
 
 const SERVICE_NAMES = { search: 'Google search', ai: 'AI provider', google: 'Google', sheets: 'Google Sheets' };
@@ -14,9 +21,9 @@ const SERVICE_NAMES = { search: 'Google search', ai: 'AI provider', google: 'Goo
 export function explain(service, status, raw = '') {
   const name = SERVICE_NAMES[service] || service;
   const low = String(raw).toLowerCase();
-  if (status === 401 || (status === 403 && /key|credential|unauth|invalid|not valid|api_key/.test(low))) return { code: 'AUTH', message: `${name} rejected the API key (${status}). Check the key in Settings — it may be wrong, expired or revoked.` };
+  if (status === 401 || (status === 403 && /key|credential|unauth|invalid|not valid|api_key/.test(low))) return { code: 'AUTH', message: `${name} rejected the API key (${status}). Check that the key configured on the server (the SERPER_API_KEY environment variable for search) is correct, active and not revoked.` };
   if (status === 402 || (status === 429 && /quota|limit|credit|exceed|usage/.test(low)) || /quota|credits?|usage limit|exceeded/.test(low) && status >= 400) return { code: 'QUOTA', message: `${name} quota or credits are exhausted (${status}). Top up the plan or wait for the quota to reset; results found so far are saved.` };
-  if (status === 403) return { code: 'AUTH', message: `${name} denied access (403): ${cleanText(raw, 140)}` };
+  if (status === 403) return { code: 'AUTH', message: `${name} denied access (403): ${redact(cleanText(raw, 140))}` };
   if (status === 429) return { code: 'RATE', message: `${name} is rate-limiting requests (429). The app retries with backoff; lower “Companies processed at once” or raise the delay between searches if it persists.` };
   if (status >= 500) return { code: 'SERVER', message: `${name} had a server error (${status}). It will be retried.` };
   if (!status) return { code: 'NETWORK', message: `Could not reach ${name}: ${cleanText(raw, 120)}` };
@@ -84,7 +91,7 @@ export const normQuery = (q) => String(q).toLowerCase().replace(/\s+/g, ' ').tri
 
 export async function webSearch(q, num = 10, { fresh = false, test = false } = {}) {
   const s = await loadSettings();
-  if (!searchConfigured(s)) throw new NotConfigured('A Google search provider');
+  if (!searchConfigured(s)) throw new NotConfigured('Serper', SERPER_MISSING);
   const key = crypto.createHash('sha1').update(`serper|${num}|${normQuery(q)}`).digest('hex');
   if (!fresh) { // cached responses are reused forever unless an expiry is configured; a deliberate fresh search bypasses the cache
     const hit = s.search_cache_days > 0

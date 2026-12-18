@@ -18,7 +18,7 @@ npm run build        # builds the web app
 npm start            # http://localhost:3000
 ```
 
-Open <http://localhost:3000>, create your account (the first account owns the workspace), then configure Serper and (optionally) Google Sheets.
+Open <http://localhost:3000>, create your account (the first account owns the workspace), then make sure `SERPER_API_KEY` is set and (optionally) configure Google Sheets.
 
 Without `DATABASE_URL` the app uses an embedded PostgreSQL (PGlite) in `./data` — fine for trying it out. For real use point it at PostgreSQL:
 
@@ -38,9 +38,10 @@ Everything is in **Settings**. Keys are encrypted at rest (AES-256-GCM keyed by 
 
 ### Serper (required for Google discovery)
 1. Create an account at [serper.dev](https://serper.dev) (free credits included) and copy the API key.
-2. Settings → **Serper search** → paste → Save → **Test connection**. The test itself uses one request and is counted in API usage.
-3. Check Serper's pricing: requesting more than the default 10 results per search may cost more credits. The setting is *Results requested per search*.
-4. Set *Cost per 1,000 requests* in Settings → Processing to your real plan price so the spend estimate is meaningful (the default is a placeholder).
+2. Set the `SERPER_API_KEY` environment variable (locally in `.env`; on Render: service → **Environment** → add it → save, which redeploys). The key is read only from the environment — it is not entered in the UI, not stored in the database and never sent to the browser or written to logs.
+3. Settings → **Serper search** → **Test connection** tests that environment key. The test itself uses one request and is counted in API usage. If the variable is missing, the app says the administrator needs to configure `SERPER_API_KEY` in Render.
+4. Check Serper's pricing: requesting more than the default 10 results per search may cost more credits. The setting is *Results requested per search*.
+5. Set *Cost per 1,000 requests* in Settings → Processing to your real plan price so the spend estimate is meaningful (the default is a placeholder).
 
 Without a key the website crawl still runs and saves what the company's own pages show; the company is marked with a clear "Serper is not configured" message.
 
@@ -129,7 +130,7 @@ npm test
 | Google OAuth + Sheets | **Not tested live** (needs your consent screen and account). Tested against an in-memory stand-in. |
 | Anthropic extraction | **Not tested live.** Output validation is covered by unit tests. |
 
-To validate with your own accounts: add the Serper key → **Test connection** → import 2–3 companies → review People (especially *Uncertain* rows and the sources) → connect Google → **Sync now** and check the sheet → run a short outreach queue and confirm Outreach Status and Date Sent change.
+To validate with your own accounts: set `SERPER_API_KEY` → **Test connection** → import 2–3 companies → review People (especially *Uncertain* rows and the sources) → connect Google → **Sync now** and check the sheet → run a short outreach queue and confirm Outreach Status and Date Sent change.
 
 ## 10. Known limits
 

@@ -49,7 +49,7 @@ export async function processCompany(id) {
   // ---- 2. the single comprehensive search ----
   let requests = 0, searchStatus = 'not_configured', resultCount = null, results = [], q = null;
   if (!searchConfigured(cfg)) {
-    errors.search = 'Serper is not configured, so no Google search was made. Only information published on the company website was saved. Add the key in Settings → Search.';
+    errors.search = 'Serper is not configured, so no Google search was made. Only information published on the company website was saved. The administrator needs to set the SERPER_API_KEY environment variable in Render and redeploy.';
   } else {
     q = buildCompanyQuery(co);
     try {

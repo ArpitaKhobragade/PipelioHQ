@@ -7,6 +7,7 @@ import { startSite, startSerper, startGoogle } from './mocks.js';
 
 const site = await startSite(), serper = await startSerper(), google = await startGoogle();
 Object.assign(process.env, {
+  SERPER_API_KEY: 'test-serper-key',
   DB_MEMORY: 'true', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ff-dev-')), APP_SECRET: 'dev', ALLOW_PRIVATE_HOSTS: 'true',
   SERPER_BASE: serper.url, GOOGLE_SHEETS_BASE: google.url + '/v4/spreadsheets', GOOGLE_TOKEN_URL: google.url + '/token',
   GOOGLE_USERINFO_URL: google.url + '/userinfo', GOOGLE_AUTH_URL: google.url + '/auth', PUBLIC_URL: 'http://localhost:3100',
