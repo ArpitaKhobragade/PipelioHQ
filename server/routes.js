@@ -79,7 +79,28 @@ export function buildRouter() {
       list = Array.isArray(b.urls) ? b.urls : String(b.text || '').split(/[\s,;]+/);
     }
     if (list.length > 100000) return res.status(400).json({ error: 'Too many URLs in one import (max 100,000).' });
-    res.json(await importUrls(list));
+    // A pasted address that is a PAGE LISTING MANY COMPANIES (e.g. an investor's portfolio) is not itself a company: read the companies from it
+    // and research those. Only pages with a path are probed, and only when most listed items link out to their own website (team pages do not).
+    const listings = [];
+    if (!req.file && list.length <= 5) {
+      const limit = Math.min(1000, Math.max(1, parseInt(req.body?.limit, 10) || 25));
+      for (const raw of [...list]) {
+        let path = '';
+        try { const u = new URL(/^[a-z]+:\/\//i.test(String(raw).trim()) ? String(raw).trim() : 'https://' + String(raw).trim()); path = u.pathname.replace(/\/+$/, '') + u.search; } catch { continue; }
+        if (!path) continue;
+        try {
+          const page = await extractListing(String(raw).trim());
+          if (page.companies.length >= 8 && page.with_website / page.companies.length >= 0.7) {
+            const chosen = page.companies.slice(0, limit);
+            const out = await importListing(chosen, page.page_url);
+            listings.push({ url: page.page_url, title: page.title, found: page.companies.length, requested: chosen.length, added: out.added, duplicates: out.duplicates, not_imported_over_limit: page.companies.length - chosen.length });
+            list.splice(list.indexOf(raw), 1);
+          }
+        } catch { /* not readable as a listing: treat it as an ordinary company address */ }
+      }
+    }
+    const base = list.length ? await importUrls(list) : { received: 0, added: 0, duplicates: 0, invalid: 0, invalid_examples: [] };
+    res.json({ ...base, added: base.added + listings.reduce((n, l) => n + l.added, 0), listings });
   }));
 
   // Read company names from a listing page (nothing is saved and no search is made until the user confirms the import)

@@ -48,6 +48,16 @@ export async function startSite() {
       return send(res, 200, '<html><head><title>Directory</title></head><body><table><tr><th>Rank</th><th>Company</th><th>Website</th></tr>' +
         ['Alpha Dynamics|https://alpha-dynamics.example.org', 'Beta Works|https://beta-works.example.org', 'Gamma Grid|', 'Delta Forge|https://delta-forge.example.org'].map((r, i) => { const [n, w] = r.split('|'); return `<tr><td>${i + 1}</td><td>${n}</td><td>${w ? `<a href="${w}">${w}</a>` : ''}</td></tr>`; }).join('') + '</table></body></html>', 'text/html');
     }
+    if (req.url === '/listing-many') {
+      const names = ['Orbit Pay', 'Quill Health', 'Rivet Cloud', 'Sable Grid', 'Tern Labs', 'Umber AI', 'Vela Bio', 'Wren Data', 'Xeno Works'];
+      return send(res, 200, `<html><head><title>Investments</title></head><body><nav><a href="/">Home</a></nav><div class="rows">${names.map((n, i) => `<div class="row-item"><span class="co">${n}</span><span>202${i % 6}</span><a href="https://${n.toLowerCase().replace(/ /g, '-')}.example.org">↗</a></div>`).join('')}</div></body></html>`, 'text/html');
+    }
+    if (req.url.startsWith('/listing-paged')) {
+      const pg = Number((req.url.match(/page=(\d+)/) || [, 1])[1]);
+      const cards = Array.from({ length: 5 }, (_, i) => `Paged Co ${String.fromCharCode(65 + (pg - 1) * 5 + i)}`);
+      return send(res, 200, `<html><head><title>Paged list</title></head><body><div class="grid">${cards.map((n) => `<div class="card"><h3>${n}</h3><a href="https://${n.toLowerCase().replace(/ /g, '-')}.example.org">Visit</a></div>`).join('')}</div>
+        <div class="pager">${[1, 2, 3].map((n) => `<a href="/listing-paged?page=${n}">${n}</a>`).join('')}</div></body></html>`, 'text/html');
+    }
     if (req.url === '/listing-empty') return send(res, 200, '<html><head><title>Hi</title></head><body><h1>Welcome</h1><p>Nothing to list here.</p><a href="/about">About</a></body></html>', 'text/html');
     if (req.url.startsWith('/private')) return send(res, 200, '<html><body><h3>Hidden Person</h3><p>CEO</p></body></html>', 'text/html');
     send(res, 404, 'nope', 'text/plain');

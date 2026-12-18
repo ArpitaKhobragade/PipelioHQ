@@ -474,3 +474,25 @@ test('listing page, one step: every company found is imported and queued (up to 
   await assert.rejects(() => api('POST', '/api/companies/listing/research', { url: `${site.url}/listing-empty` }), (e) => e.status === 422);
   await assert.rejects(() => api('POST', '/api/companies/listing/research', { url: '' }), (e) => e.status === 400);
 });
+
+test('a pasted address that is a PAGE LISTING MANY COMPANIES is researched as those companies, not as one company', async () => {
+  const before = (await api('GET', '/api/companies?pageSize=200')).total;
+  const r = await api('POST', '/api/companies/import', { text: `${site.url}/listing-many`, limit: 2 });
+  assert.equal(r.listings.length, 1);
+  assert.equal(r.listings[0].found, 9); assert.equal(r.listings[0].added, 2); assert.equal(r.listings[0].not_imported_over_limit, 7);
+  assert.equal(r.added, 2);
+  const all = (await api('GET', '/api/companies?pageSize=200')).rows;
+  assert.equal(all.length, before + 2, 'only the listed companies were added; the listing site itself is not a company');
+  assert.ok(all.some((c) => c.name === 'Orbit Pay') && all.some((c) => c.name === 'Quill Health'));
+  // a team page (people cards, no outbound company links) is NOT mistaken for a listing
+  const t = await api('POST', '/api/companies/import', { text: `${site.url}/team` });
+  assert.equal(t.listings.length, 0);
+  for (const c of all.filter((x) => ['Orbit Pay', 'Quill Health'].includes(x.name))) await waitFor(async () => finished(c.id), { label: c.name, timeout: 60000 });
+});
+
+test('a company list spread over several pages is read in full', async () => {
+  const p = await api('POST', '/api/companies/listing/preview', { url: `${site.url}/listing-paged?page=1` });
+  assert.equal(p.companies.length, 15, 'all three pages were read');
+  assert.ok(p.notes.some((n) => /3 pages/.test(n)));
+  assert.equal(p.companies[0].name, 'Paged Co A'); assert.equal(p.companies[14].name, 'Paged Co O');
+});

@@ -53,6 +53,8 @@ function nameOf($, el) {
   const a = $el.find('a').filter((_, e) => validName($(e).text())).first();
   if (a.length) { const v = validName($(a).text()); if (v) return v; }
   if (/^(li|tr|td|dd|dt|p)$/i.test(el.tagName)) { const v = validName($el.clone().children('ul,ol').remove().end().text()); if (v) return v; }
+  // rows laid out as <div>s without helpful class names: the first leaf element holding a name-like text (not a year or a number)
+  for (const e of $el.find('*').toArray()) { if ($(e).children().length) continue; const v = validName($(e).text()); if (v && !/^[\d\W]/.test(v)) return v; }
   const alt = $el.find('img[alt]').first().attr('alt');
   return validName(alt);
 }
@@ -172,6 +174,28 @@ async function viaAi(text) {
   return (Array.isArray(out.companies) ? out.companies : []).map((c) => validName(c?.name)).filter((n) => n && hay.includes(` ${normText(n)} `)).map((name) => ({ name, website: null }));
 }
 
+const MAX_PAGES = 15;
+/** Links to further pages of the same list (rel=next, ?page=N, /page/N) on the same site. */
+export function nextPages(html, pageUrl, visited) {
+  const $ = cheerio.load(html);
+  const base = host(pageUrl);
+  const found = new Map();
+  const add = (href, n) => {
+    let u; try { u = new URL(href, pageUrl); } catch { return; }
+    if (!/^https?:$/.test(u.protocol) || rootOf(u.hostname.toLowerCase().replace(/^www\./, '')) !== rootOf(base)) return;
+    u.hash = '';
+    const k = u.toString();
+    if (!visited.has(k) && !found.has(k)) found.set(k, n);
+  };
+  $('link[rel=next], a[rel=next]').each((_, e) => add($(e).attr('href'), 0));
+  $('a[href]').each((_, e) => {
+    const h = $(e).attr('href') || '';
+    const m = h.match(/[?&](?:page|paged|p|pg)=(\d+)/i) || h.match(/\/page\/(\d+)/i);
+    if (m && !$(e).closest('nav, header, footer').length) add(h, Number(m[1]));
+  });
+  return [...found.entries()].sort((a, b) => a[1] - b[1]).map(([u]) => u);
+}
+
 export async function extractListing(url) {
   let u;
   try { u = new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`); } catch { throw Object.assign(new Error('That is not a valid web address.'), { status: 400 }); }
@@ -182,6 +206,23 @@ export async function extractListing(url) {
   const r = extractFromHtml(page.html, page.url);
   let companies = r.companies, method = r.method;
   const notes = [];
+  // follow the list's own pagination (page 2, 3, ...) so the whole list is read, not just its first page
+  const visited = new Set([page.url]);
+  let queue = nextPages(page.html, page.url, visited), pagesRead = 1;
+  while (companies.length >= 3 && queue.length && pagesRead < MAX_PAGES) {
+    const next = queue.shift();
+    visited.add(next);
+    let p2; try { p2 = await fetchHtml(next, { maxBytes: 3_000_000 }); } catch { continue; }
+    if (!p2.ok) continue;
+    pagesRead++;
+    const more = extractFromHtml(p2.html, p2.url);
+    const have = new Set(companies.map((c) => normText(c.name)));
+    const fresh = more.companies.filter((c) => !have.has(normText(c.name)));
+    if (!fresh.length) continue; // a page that adds nothing (the same list again) is not followed further
+    companies = dedupe([...companies, ...fresh]);
+    queue = [...new Set([...queue, ...nextPages(p2.html, p2.url, visited)])];
+  }
+  if (pagesRead > 1) notes.push(`The list spans ${pagesRead} pages; all were read.`);
   if (companies.length < 3 && r.text.length > 200 && await aiConfigured()) {
     try { const ai = dedupe(await viaAi(r.text)); if (ai.length > companies.length) { companies = ai; method = 'AI reading of the page text (every name checked against the page)'; } } catch (e) { notes.push(`AI extraction failed: ${e.message}`); }
   }

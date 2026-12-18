@@ -15,6 +15,7 @@ function AddPanel({ onAdded }) {
   const [preview, setPreview] = useState(null);
   const [pick, setPick] = useState(new Set());
   const [limit, setLimit] = useState('25');
+  const [note, setNote] = useState(null);
   const [auto, setAuto] = useState(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,6 +25,7 @@ function AddPanel({ onAdded }) {
   const toast = useToast();
   const report = (r) => {
     setResult(r);
+    setNote(r.listings?.length ? r.listings : null);
     toast(`${r.added} added${r.duplicates ? `, ${r.duplicates} duplicate${r.duplicates > 1 ? 's' : ''} skipped` : ''}${r.invalid ? `, ${r.invalid} invalid` : ''}`, r.added ? 'ok' : 'err');
     if (r.added) onAdded();
   };
@@ -97,7 +99,7 @@ function AddPanel({ onAdded }) {
         </div>
       ) : mode === 'paste' ? (
         <div className="row" style={{ alignItems: 'stretch' }}>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={'One website per line — or a single URL\nacme.com\nhttps://www.globex.io/about'} style={{ minHeight: 92 }} aria-label="Company websites" />
+          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={'One company website per line — or the address of a page that lists many companies (it is detected automatically)\nacme.com\nhttps://seedcamp.com/our-companies/'} style={{ minHeight: 92 }} aria-label="Company websites" />
           <button className="btn primary" disabled={busy || !text.trim()} onClick={submitText} style={{ alignSelf: 'flex-end', height: 40 }}>{busy ? <Spinner /> : <Plus size={16} />}Research</button>
         </div>
       ) : (
@@ -109,6 +111,9 @@ function AddPanel({ onAdded }) {
           <input ref={file} type="file" hidden accept=".csv,.tsv,.txt,.xlsx" onChange={(e) => upload(e.target.files[0])} />
         </div>
       )}
+      {note && note.map((l) => (
+        <div key={l.url} className="notice" style={{ marginTop: 12 }}><CheckCircle2 size={16} /><span><b>{l.title || l.url}</b> is a page that lists <b>{l.found}</b> companies, not a single company. The companies on it are being researched (not the site itself): <b>{l.added}</b> queued{l.duplicates ? `, ${l.duplicates} already existed` : ''}{l.not_imported_over_limit ? `; ${l.not_imported_over_limit} more were not imported — use “From a listing page” to choose how many` : ''}. Founders and LinkedIn URLs appear under <Link to="/people?group=founders"><b>People → Founders</b></Link>.</span></div>
+      ))}
       {result && (result.invalid > 0) && <div className="notice warn" style={{ marginTop: 12 }}><AlertTriangle size={16} /><span>Skipped {result.invalid} invalid entr{result.invalid > 1 ? 'ies' : 'y'}: {result.invalid_examples.slice(0, 5).join(', ')}{result.invalid > 5 ? '…' : ''}</span></div>}
     </section>
   );
