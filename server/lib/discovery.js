@@ -179,7 +179,7 @@ export async function findCompanyLinkedIn(co, siteLinkedIn, cfg) {
   const results = await webSearch(q, 10);
   const cands = results.map((r) => ({ ...r, norm: normLinkedinCompany(r.link) })).filter((r) => r.norm);
   if (!out.url) {
-    const pick = cands.find((c) => companyMatch(co, c.title.replace(/\s*[|\-–]\s*LinkedIn.*$/i, '').replace(/\s*\|.*$/, '')) || normText(decodeURIComponent(c.norm.split('/').pop())).replace(/ /g, '').includes(co.domain.split('.')[0].replace(/-/g, '')));
+    const pick = cands.find((c) => companyMatch(co, c.title.replace(/\s*[|\-–]\s*LinkedIn.*$/i, '').replace(/\s*\|.*$/, '')) || (String(co.domain || '').length >= 1 && normText(decodeURIComponent(c.norm.split('/').pop())).replace(/ /g, '').includes(co.domain.split('.')[0].replace(/-/g, ''))));
     if (pick) { out.url = pick.norm; out.source = 'Google search'; }
   }
   const chosen = out.url && cands.find((c) => c.norm === out.url);
@@ -214,7 +214,7 @@ export function buildCompanyQuery(co) {
   const domain = String(co.domain || '').replace(/^www\./, '').replace(/:\d+$/, '');
   const label = domain.split('.')[0];
   const name = (co.name || '').trim();
-  const ident = name && normText(name) !== normText(label) ? `("${name}" OR "${domain}")` : `"${name || domain}"`;
+  const ident = domain && name && normText(name) !== normText(label) ? `("${name}" OR "${domain}")` : `"${name || domain}"`;
   return `${ident} (founder OR "co-founder" OR CEO OR CTO OR director OR head OR HR OR recruiter OR engineer OR team OR leadership) (site:linkedin.com/in OR site:linkedin.com/company${domain ? ` OR site:${domain}` : ''})`;
 }
 
@@ -222,7 +222,8 @@ export function buildCompanyQuery(co) {
 export function extractCompanyFromResults(co, results, knownLinkedin) {
   const out = { url: knownLinkedin || co.linkedin_url || null, url_source: knownLinkedin ? 'company website' : null };
   const cands = results.map((r) => ({ ...r, norm: normLinkedinCompany(r.link) })).filter((r) => r.norm);
-  const slugOk = (c) => normText(decodeURIComponent(c.norm.split('/').pop())).replace(/ /g, '').includes(String(co.domain || '').split('.')[0].replace(/-/g, '').toLowerCase());
+  const label = String(co.domain || '').split('.')[0].replace(/-/g, '').toLowerCase();
+  const slugOk = (c) => label.length >= 1 && normText(decodeURIComponent(c.norm.split('/').pop())).replace(/ /g, '').includes(label);
   const titleOf = (c) => c.title.replace(/\s*[|\-–]\s*LinkedIn.*$/i, '').replace(/\s*\|.*$/, '');
   let chosen = out.url ? cands.find((c) => c.norm === out.url) : null;
   if (!out.url) {

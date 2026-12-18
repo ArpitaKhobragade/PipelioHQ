@@ -55,3 +55,37 @@ export async function importUrls(rawList) {
   if (added) await logActivity('import', `Imported ${added} compan${added === 1 ? 'y' : 'ies'} for research`);
   return { received: rawList.length, added, duplicates: valid.length - added + dupInInput, invalid: invalid.length, invalid_examples: invalid.slice(0, 20) };
 }
+
+/**
+ * Companies read from a listing page. Each has a name; a website only when the page linked to one.
+ * A company with a website is researched like any other (crawl + one search). A name-only company is researched with the one search alone.
+ */
+export async function importListing(list, sourceUrl) {
+  const clean = [];
+  const seen = new Set();
+  for (const c of Array.isArray(list) ? list : []) {
+    const name = String(c?.name || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (name.length < 2) continue;
+    const site = c?.website ? normalizeWebsite(c.website) : null;
+    const key = site ? `d:${site.domain}` : `n:${name.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push({ name, site });
+  }
+  let added = 0, withSite = 0, nameOnly = 0, dup = 0;
+  for (const c of clean) {
+    let r;
+    if (c.site) {
+      r = await query(`INSERT INTO companies(domain,website,name,name_source,source_url,status) VALUES($1,$2,$3,'listing',$4,'queued') ON CONFLICT(domain) DO NOTHING RETURNING id`, [c.site.domain, c.site.website, c.name, sourceUrl || null]);
+      if (r.length) withSite++;
+    } else {
+      const exists = await query('SELECT 1 FROM companies WHERE lower(name)=lower($1) LIMIT 1', [c.name]);
+      if (exists.length) { dup++; continue; }
+      r = await query(`INSERT INTO companies(domain,website,name,name_source,source_url,status) VALUES(NULL,NULL,$1,'listing',$2,'queued') ON CONFLICT DO NOTHING RETURNING id`, [c.name, sourceUrl || null]);
+      if (r.length) nameOnly++;
+    }
+    if (r.length) added++; else dup++;
+  }
+  if (added) await logActivity('import', `Imported ${added} compan${added === 1 ? 'y' : 'ies'} from a listing page`);
+  return { received: Array.isArray(list) ? list.length : 0, added, duplicates: dup, with_website: withSite, name_only: nameOnly, invalid: 0, invalid_examples: [] };
+}

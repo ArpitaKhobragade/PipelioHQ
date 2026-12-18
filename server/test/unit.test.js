@@ -110,3 +110,44 @@ test('follower count only from an explicit "N followers" statement', () => {
   assert.equal(none.followers, undefined, 'employees are not followers');
   assert.equal(extractCompanyFromResults({ name: 'Acme', domain: 'acme.io' }, [{ title: 'Other | LinkedIn', link: 'https://www.linkedin.com/company/other-co', snippet: '9 followers' }], null).url, null);
 });
+
+import { extractFromHtml, validName } from '../lib/listing.js';
+
+test('listing: cards, tables, JSON-LD and plain lists yield company names; navigation and footers are ignored', () => {
+  const card = (n, w) => `<li class="c"><a href="${w || '/c/' + n}"><strong class="name">${n}</strong></a></li>`;
+  const list = extractFromHtml(`<html><body><nav><ul>${['Home', 'About', 'Blog', 'Jobs', 'Contact', 'Press'].map((x) => `<li><a href="/${x}">${x}</a></li>`).join('')}</ul></nav>
+    <ul>${['Aster Co', 'Birch Ltd', 'Cedar Inc', 'Dune Labs', 'Elm Works'].map((n) => card(n)).join('')}</ul></body></html>`, 'https://dir.example.com/list');
+  assert.deepEqual(list.companies.map((c) => c.name), ['Aster Co', 'Birch Ltd', 'Cedar Inc', 'Dune Labs', 'Elm Works']);
+  const ld = extractFromHtml(`<html><head><script type="application/ld+json">{"@type":"ItemList","itemListElement":[
+    {"@type":"ListItem","item":{"@type":"Organization","name":"One Co","url":"https://one.example.net"}},{"@type":"ListItem","item":{"@type":"Organization","name":"Two Co"}},{"@type":"ListItem","item":{"@type":"Organization","name":"Three Co"}}]}</script></head><body></body></html>`, 'https://dir.example.com/x');
+  assert.deepEqual(ld.companies.map((c) => c.name), ['One Co', 'Two Co', 'Three Co']);
+  assert.equal(ld.companies[0].website, 'https://one.example.net');
+  assert.equal(extractFromHtml('<html><body><p>No list.</p></body></html>', 'https://x.example.com').companies.length, 0);
+  // a page of a single organisation is not a list
+  assert.equal(extractFromHtml('<html><head><script type="application/ld+json">{"@type":"Organization","name":"Solo Inc"}</script></head><body></body></html>', 'https://x.example.com').companies.length, 0);
+});
+
+test('listing: name validation rejects sentences, URLs and navigation words', () => {
+  assert.equal(validName('Acme Robotics'), 'Acme Robotics');
+  for (const bad of ['Read more', 'Privacy Policy', 'https://x.com', 'info@x.com', 'We build the best robots for every warehouse in the world today.', '12345', 'A']) assert.equal(validName(bad), null, bad);
+});
+
+test('single query for a name-only company has no empty domain and cannot match any LinkedIn page by slug', () => {
+  const q = buildCompanyQuery({ name: 'Northwind Foundry', domain: null });
+  assert.ok(q.startsWith('"Northwind Foundry" ') && !q.includes('site:)') && !/site:\s/.test(q) && !q.includes('OR ""'));
+  const r = extractCompanyFromResults({ name: 'Northwind Foundry', domain: null }, [{ title: 'Other Company | LinkedIn', link: 'https://www.linkedin.com/company/other-company', snippet: '10 followers on LinkedIn' }], null);
+  assert.equal(r.url, null, 'an unrelated company page is never adopted');
+});
+
+test('listing: cards with per-item category classes and a screen-reader "Link to X\'s website" anchor (seedcamp.com layout)', () => {
+  const card = (n, w, cat) => `<div class="company__item mix ${cat}"><a href="${w}" target="_blank" class="noline company__item__link">Link to ${n}&#039;s website</a>
+    <div class="row"><div class="col"><span class="company__item__name heading">${n}<i class="fa"></i></span><h6 class="company__item__year">2024</h6></div>
+    <div class="company__item__description"><div class="company__item__description__content">Some tagline</div><a href="${w}" class="noline"><i></i></a></div></div></div>`;
+  const html = `<html><head><title>Our Companies</title></head><body><header><a href="/">Home</a></header><div class="company__list">${[
+    ['Vaire', 'http://vaire.co', 'ai'], ['Freqens', 'http://freqens.com', 'enterprise'], ['Cofide', 'http://cofide.io', 'security'], ['Botika', 'http://botika.io', 'ai enterprise'], ['Enapi', 'http://enapi.com', 'energy'], ['Kelvin', 'http://kelvin.co', ''],
+  ].map((c) => card(...c)).join('')}</div></body></html>`;
+  const r = extractFromHtml(html, 'https://seedcamp.com/our-companies/');
+  assert.deepEqual(r.companies.map((c) => c.name), ['Vaire', 'Freqens', 'Cofide', 'Botika', 'Enapi', 'Kelvin']);
+  assert.equal(r.companies[0].website, 'http://vaire.co');
+  assert.equal(validName("Link to Vaire's website"), null);
+});

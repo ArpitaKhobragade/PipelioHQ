@@ -8,7 +8,7 @@ Do not return former employees (words like former, ex-, previously, formerly). R
 
 export async function extractWithAi(company, docs) {
   const body = docs.map((d) => `[doc ${d.id}] ${d.url}\n${d.text.slice(0, 4500)}`).join('\n\n---\n\n');
-  const user = `Company: ${company.name} (${company.domain})
+  const user = `Company: ${company.name} (${company.domain || 'no website known'})
 
 Return JSON: {"company":{"industry":string|null,"headquarters":string|null,"size":string|null,"founded_year":number|null,"description":string|null,"evidence":{"headquarters":quote|null,"size":quote|null,"founded_year":quote|null}},
 "people":[{"name":string,"title":string,"doc_id":number,"quote":string,"linkedin_url":string|null,"current":boolean}]}

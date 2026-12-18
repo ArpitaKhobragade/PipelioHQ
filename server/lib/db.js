@@ -55,6 +55,10 @@ CREATE TABLE IF NOT EXISTS company_searches (
   results INT DEFAULT 0, new_people INT DEFAULT 0, ran_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY(company_id, key)
 );
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS discover_request JSONB;
+ALTER TABLE companies ALTER COLUMN domain DROP NOT NULL;
+ALTER TABLE companies ALTER COLUMN website DROP NOT NULL;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS source_url TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS companies_name_only_uq ON companies (lower(name)) WHERE domain IS NULL;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS email_checked_at TIMESTAMPTZ;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS lookup_done BOOLEAN DEFAULT false;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS employment TEXT;

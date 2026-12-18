@@ -37,6 +37,18 @@ export async function startSite() {
     }
     if (req.url === '/contact') return send(res, 200, `<html><head><title>Contact</title></head><body><a href="mailto:hello@${host}">hello@${host}</a><a href="tel:+912012345678">call</a></body></html>`, 'text/html');
     if (req.url === '/careers') return send(res, 200, '<html><head><title>Careers</title></head><body><h2>Join us</h2><p>Open roles</p></body></html>', 'text/html');
+    if (req.url === '/listing') {
+      const card = (n, d, w) => `<div class="card"><h3>${n}</h3><p>${d}</p>${w ? `<a href="${w}">Visit website</a>` : ''}</div>`;
+      return send(res, 200, `<html><head><title>Our Portfolio</title></head><body><nav><a href="/">Home</a><a href="/about">About</a><a href="/contact">Contact</a><a href="/blog">Blog</a><a href="/team">Team</a><a href="/jobs">Careers</a></nav>
+        <h1>Portfolio companies</h1><div class="grid">${card('Acme Robotics', 'Warehouse robots', 'https://acme-robotics.example.org/')}${card('Northwind Foundry', 'Metal casting software', 'https://northwind-foundry.example.org')}
+        ${card('Globex Labs', 'Climate analytics', 'https://www.globex-labs.example.org/about')}${card('Initech', 'Enterprise tooling', '')}${card('Umbrella Health', 'Clinical data', 'https://umbrella-health.example.org')}
+        ${card('Hooli', 'Search', 'https://twitter.com/hooli')}</div><footer><a href="/privacy">Privacy Policy</a><a href="/terms">Terms</a><a href="/sitemap">Sitemap</a><a href="/cookies">Cookies</a><a href="/x">Press</a><a href="/y">Events</a></footer></body></html>`, 'text/html');
+    }
+    if (req.url === '/listing-table') {
+      return send(res, 200, '<html><head><title>Directory</title></head><body><table><tr><th>Rank</th><th>Company</th><th>Website</th></tr>' +
+        ['Alpha Dynamics|https://alpha-dynamics.example.org', 'Beta Works|https://beta-works.example.org', 'Gamma Grid|', 'Delta Forge|https://delta-forge.example.org'].map((r, i) => { const [n, w] = r.split('|'); return `<tr><td>${i + 1}</td><td>${n}</td><td>${w ? `<a href="${w}">${w}</a>` : ''}</td></tr>`; }).join('') + '</table></body></html>', 'text/html');
+    }
+    if (req.url === '/listing-empty') return send(res, 200, '<html><head><title>Hi</title></head><body><h1>Welcome</h1><p>Nothing to list here.</p><a href="/about">About</a></body></html>', 'text/html');
     if (req.url.startsWith('/private')) return send(res, 200, '<html><body><h3>Hidden Person</h3><p>CEO</p></body></html>', 'text/html');
     send(res, 404, 'nope', 'text/plain');
   });
@@ -53,6 +65,12 @@ export async function startSerper() {
     if (req.headers['x-api-key'] !== 'test-serper-key') return send(res, 403, { message: 'bad key' });
     const { q } = JSON.parse(await readBody(req));
     queries.push(q);
+    if (q.includes('Northwind Foundry')) return send(res, 200, { organic: [
+      { title: 'Northwind Foundry | LinkedIn', link: 'https://www.linkedin.com/company/northwind-foundry', snippet: 'Northwind Foundry | 3,210 followers on LinkedIn. Metal casting software.' },
+      li('Nora Wells', 'Founder - Northwind Foundry', 'nora-wells-nf', 'Location: Austin · Experience: Northwind Foundry'),
+      li('Omar Reyes', 'Co-Founder & CTO - Northwind Foundry', 'omar-reyes-nf', 'Location: Austin · Experience: Northwind Foundry'),
+      li('Lena Park', 'Recruiter - Northwind Foundry', 'lena-park-nf', 'Location: Dallas · Experience: Northwind Foundry'),
+    ] });
     if (!q.includes('Acme Robotics')) return send(res, 200, { organic: [] });
     send(res, 200, { organic: [
       { title: 'Acme Robotics | LinkedIn', link: 'https://www.linkedin.com/company/acme-robotics', snippet: 'Acme Robotics | 12,345 followers on LinkedIn. We build robots for every warehouse. | Acme Robotics is a robotics company.' },

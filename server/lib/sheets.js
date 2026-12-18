@@ -76,7 +76,7 @@ const EMP_LABEL = { current: 'Current', former: 'Former', uncertain: 'Uncertain'
 const CAT_LABEL = { founder: 'Founder', co_founder: 'Co-founder', executive: 'Executive', director: 'Director', hr: 'HR', recruiter: 'Recruiter', employee: 'Employee', other: 'Other' };
 function toRow(r) {
   return [
-    String(r.id), r.full_name, r.designation || '', CAT_LABEL[r.category] || 'Other', r.company_name || r.domain, r.website, r.industry || '', r.location || r.company_location || '',
+    String(r.id), r.full_name, r.designation || '', CAT_LABEL[r.category] || 'Other', r.company_name || r.domain || '', r.website || '', r.industry || '', r.location || r.company_location || '',
     r.company_linkedin || '', r.linkedin_followers ?? 'Not Available', r.linkedin_url || '', EMP_LABEL[r.employment] || 'Uncertain', r.match_status === 'confirmed' ? 'Confirmed' : 'Uncertain',
     r.confidence ?? '', STATUS_LABEL[r.outreach_status] || r.outreach_status, iso(r.sent_at), r.source_url || '', iso(r.updated_at),
   ].map((v) => (typeof v === 'string' && /^[=+\-@]/.test(v) ? "'" + v : v));

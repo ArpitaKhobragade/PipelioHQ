@@ -28,10 +28,12 @@ export async function processCompany(id) {
 
   // ---- 1. website (independent of Google; never counts as a search) ----
   let site = null;
-  try {
-    site = await analyzeSite(co.website, co.domain, { matchRole, maxPages: cfg.max_pages_per_site, respectRobots: cfg.respect_robots, onPage: () => {} });
-    if (!site.pages.length) errors.crawl = site.errors[0] || 'Website could not be fetched';
-  } catch (e) { errors.crawl = e.message; }
+  if (co.website && co.domain) {
+    try {
+      site = await analyzeSite(co.website, co.domain, { matchRole, maxPages: cfg.max_pages_per_site, respectRobots: cfg.respect_robots, onPage: () => {} });
+      if (!site.pages.length) errors.crawl = site.errors[0] || 'Website could not be fetched';
+    } catch (e) { errors.crawl = e.message; }
+  } // a company imported from a listing page by name only has no website: it is researched from the one search alone
   if (site?.pages.length) {
     const c = site.company;
     await query(

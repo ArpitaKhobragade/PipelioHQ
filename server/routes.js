@@ -4,7 +4,8 @@ import { query, one, driver } from './lib/db.js';
 import { loadSettings, setSetting, publicSettings, EDITABLE, SECRET_KEYS } from './lib/settings.js';
 import { hashPassword, verifyPassword, setSessionCookie, clearSessionCookie, requireAuth, rateLimitLogin, parseCookies, readToken } from './lib/auth.js';
 import { loadRoles, GROUP_SQL, classify } from './lib/roles.js';
-import { importUrls, rowsFromFile, urlsFromRows } from './lib/importer.js';
+import { importUrls, importListing, rowsFromFile, urlsFromRows } from './lib/importer.js';
+import { extractListing } from './lib/listing.js';
 import { peopleWhere, peopleOrder, PEOPLE_SELECT, toCsv } from './lib/queries.js';
 import { logActivity, REPORT_SQL } from './lib/discovery.js';
 import { searchConfigured, webSearch, aiJson, aiConfigured, searchStats, usageReport } from './lib/providers.js';
@@ -79,6 +80,19 @@ export function buildRouter() {
     }
     if (list.length > 100000) return res.status(400).json({ error: 'Too many URLs in one import (max 100,000).' });
     res.json(await importUrls(list));
+  }));
+
+  // Read company names from a listing page (nothing is saved and no search is made until the user confirms the import)
+  r.post('/companies/listing/preview', wrap(async (req, res) => {
+    const url = String(req.body?.url || '').trim();
+    if (!url) return res.status(400).json({ error: 'Enter the address of the page that lists the companies.' });
+    try { res.json(await extractListing(url)); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  }));
+  r.post('/companies/listing/import', wrap(async (req, res) => {
+    const list = req.body?.companies;
+    if (!Array.isArray(list) || !list.length) return res.status(400).json({ error: 'Select at least one company to import.' });
+    if (list.length > 1000) return res.status(400).json({ error: 'Too many companies in one import (max 1,000).' });
+    res.json(await importListing(list, String(req.body?.url || '').slice(0, 500)));
   }));
 
   r.get('/companies/summary', wrap(async (req, res) => {

@@ -11,6 +11,9 @@ const STAGE = { starting: 'Starting', crawling: 'Reading website', searching_peo
 
 function AddPanel({ onAdded }) {
   const [mode, setMode] = useState('paste');
+  const [listUrl, setListUrl] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [pick, setPick] = useState(new Set());
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
@@ -26,6 +29,19 @@ function AddPanel({ onAdded }) {
     setBusy(true);
     try { report(await api.post('/companies/import', { text })); setText(''); } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
   };
+  const readListing = async () => {
+    setBusy(true); setPreview(null);
+    try { const p = await api.post('/companies/listing/preview', { url: listUrl }); setPreview(p); setPick(new Set(p.companies.map((_, i) => i))); } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
+  };
+  const importListing = async () => {
+    setBusy(true);
+    try {
+      const chosen = preview.companies.filter((_, i) => pick.has(i));
+      const r = await api.post('/companies/listing/import', { url: preview.page_url, companies: chosen });
+      setResult(r); toast(`${r.added} added (${r.with_website} with website, ${r.name_only} name only)${r.duplicates ? `, ${r.duplicates} already existed` : ''}`, r.added ? 'ok' : 'err');
+      if (r.added) { onAdded(); setPreview(null); setListUrl(''); }
+    } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
+  };
   const upload = async (f) => {
     if (!f) return;
     setBusy(true);
@@ -38,9 +54,34 @@ function AddPanel({ onAdded }) {
         <div className="seg">
           <button className={mode === 'paste' ? 'on' : ''} onClick={() => setMode('paste')}><ListPlus size={14} />Paste URLs</button>
           <button className={mode === 'file' ? 'on' : ''} onClick={() => setMode('file')}><FileSpreadsheet size={14} />Upload CSV / Excel</button>
+          <button className={mode === 'listing' ? 'on' : ''} onClick={() => setMode('listing')}><Link2 size={14} />From a listing page</button>
         </div>
       </div>
-      {mode === 'paste' ? (
+      {mode === 'listing' ? (
+        <div className="stack" style={{ gap: 12 }}>
+          <div className="row" style={{ alignItems: 'flex-end' }}>
+            <label className="field" style={{ flex: 1 }}>Page that lists companies<input type="url" value={listUrl} onChange={(e) => setListUrl(e.target.value)} placeholder="https://example.com/our-portfolio" onKeyDown={(e) => e.key === 'Enter' && listUrl.trim() && !busy && readListing()} /></label>
+            <button className="btn primary" disabled={busy || !listUrl.trim()} onClick={readListing} style={{ height: 40 }}>{busy && !preview ? <Spinner /> : <Search size={16} />}Read companies</button>
+          </div>
+          <div className="sub">The page is read once; nothing is researched until you confirm. Each company you import then uses <b>one Serper request</b> to find its founders, co-founders and LinkedIn profiles.</div>
+          {preview && (
+            <div className="stack" style={{ gap: 10 }}>
+              <div className="notice"><CheckCircle2 size={16} /><span>Found <b>{preview.companies.length}</b> compan{preview.companies.length === 1 ? 'y' : 'ies'} on “{preview.title || preview.page_url}” ({preview.method || 'no clear list'}); {preview.with_website} link to a website. Untick anything that is not a company.</span></div>
+              {preview.notes.map((n, i) => <div key={i} className="notice warn"><AlertTriangle size={16} /><span>{n}</span></div>)}
+              {preview.companies.length > 0 && (
+                <>
+                  <div className="table-wrap" style={{ maxHeight: 280, overflow: 'auto' }}><table className="table"><thead><tr>
+                    <th style={{ width: 36 }}><input type="checkbox" aria-label="Select all" checked={pick.size === preview.companies.length} onChange={(e) => setPick(e.target.checked ? new Set(preview.companies.map((_, i) => i)) : new Set())} /></th><th>Company</th><th>Website found on the page</th></tr></thead>
+                    <tbody>{preview.companies.map((c, i) => (
+                      <tr key={i}><td><input type="checkbox" checked={pick.has(i)} aria-label={`Select ${c.name}`} onChange={() => setPick((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; })} /></td>
+                        <td>{c.name}</td><td>{c.website ? <a href={c.website} target="_blank" rel="noreferrer">{c.website.replace(/^https?:\/\//, '')}</a> : <span className="muted">— name only</span>}</td></tr>))}</tbody></table></div>
+                  <div className="row"><button className="btn primary" disabled={busy || !pick.size} onClick={importListing}>{busy ? <Spinner /> : <Plus size={16} />}Research {pick.size} compan{pick.size === 1 ? 'y' : 'ies'}</button><span className="sub">{pick.size} Serper request{pick.size === 1 ? '' : 's'} (fewer if results are already saved)</span></div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      ) : mode === 'paste' ? (
         <div className="row" style={{ alignItems: 'stretch' }}>
           <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={'One website per line — or a single URL\nacme.com\nhttps://www.globex.io/about'} style={{ minHeight: 92 }} aria-label="Company websites" />
           <button className="btn primary" disabled={busy || !text.trim()} onClick={submitText} style={{ alignSelf: 'flex-end', height: 40 }}>{busy ? <Spinner /> : <Plus size={16} />}Research</button>
@@ -70,7 +111,7 @@ function Detail({ id, onClose, onChanged }) {
   const fresh = async () => { try { await api.post(`/companies/${c.id}/research`, { fresh: true }); toast('Fresh search queued — this uses one more Serper request'); onChanged(); } catch (e) { toast(e.message, 'err'); } };
   const rp = d.report || {};
   return (
-    <Drawer title={c.name || c.domain} subtitle={<a href={c.website} target="_blank" rel="noreferrer">{c.domain} <ExternalLink size={12} /></a>} onClose={onClose}
+    <Drawer title={c.name || c.domain} subtitle={c.website ? <a href={c.website} target="_blank" rel="noreferrer">{c.domain} <ExternalLink size={12} /></a> : <span className="muted">No website known (name only)</span>} onClose={onClose}
       actions={<><button className="btn sm" disabled={busy} title="Re-run using the saved Google result — no new Serper request" onClick={async () => { await api.post('/companies/retry', { ids: [c.id] }); toast('Queued — reuses the saved search'); onChanged(); }}><RotateCw size={14} />Re-process</button>
         <button className="btn sm" disabled={busy} title="Deliberately repeat the Google search (counted as an extra request)" onClick={fresh}><Search size={14} />Run fresh search</button></>}>
       {errs.length > 0 && <div className="notice warn"><AlertTriangle size={16} /><div>{errs.map(([k, v]) => <div key={k}><b>{k}:</b> {String(v)}</div>)}</div></div>}
@@ -209,8 +250,8 @@ export default function Companies() {
               <tbody>
                 {loading ? <SkeletonRows cols={8} /> : list.rows.map((c) => (
                   <tr key={c.id} className={`clickable ${sel.has(c.id) ? 'sel' : ''}`} onClick={() => setOpen(c.id)}>
-                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Select ${c.domain}`} /></td>
-                    <td><div className="name">{c.name || c.domain}</div><div className="sub"><Globe size={11} /> {c.domain}</div></td>
+                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Select ${c.name || c.domain}`} /></td>
+                    <td><div className="name">{c.name || c.domain}</div><div className="sub"><Globe size={11} /> {c.domain || "name only — no website"}</div></td>
                     <td>
                       <Chip tone={STATUS[c.status]?.[1]}>{c.status === 'processing' && <Spinner size={11} />}{STATUS[c.status]?.[0]}</Chip>
                       {c.status === 'processing' && <div className="bar thin" style={{ marginTop: 5 }}><i style={{ width: `${c.progress}%` }} /></div>}

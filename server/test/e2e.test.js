@@ -414,3 +414,48 @@ test('bulk actions and delete', async () => {
   await api('POST', '/api/companies/delete', { ids: [results.companyId] });
   assert.equal((await peopleOf(`&company_id=${results.companyId}`)).length, 0);
 });
+
+test('listing page: companies are read from a page, confirmed, then each is researched with ONE search (name-only works)', async () => {
+  // preview reads the page only: nothing is saved and no search is made
+  const before = serper.queries.length;
+  const p = await api('POST', '/api/companies/listing/preview', { url: `${site.url}/listing` });
+  assert.equal(serper.queries.length, before, 'previewing makes no search');
+  const names = p.companies.map((c) => c.name);
+  assert.deepEqual(names, ['Acme Robotics', 'Northwind Foundry', 'Globex Labs', 'Initech', 'Umbrella Health', 'Hooli']);
+  assert.ok(!names.some((n) => /home|privacy|terms|about|careers/i.test(n)), 'navigation and footer links are not companies');
+  assert.equal(p.companies.find((c) => c.name === 'Globex Labs').website, 'https://www.globex-labs.example.org');
+  assert.equal(p.companies.find((c) => c.name === 'Initech').website, null, 'no link on the page → no website invented');
+  assert.equal(p.companies.find((c) => c.name === 'Hooli').website, null, 'a social-media link is not a company website');
+  assert.equal(p.with_website, 4, 'Acme, Northwind, Globex and Umbrella link to a website');
+  const t = await api('POST', '/api/companies/listing/preview', { url: `${site.url}/listing-table` });
+  assert.deepEqual(t.companies.map((c) => c.name), ['Alpha Dynamics', 'Beta Works', 'Gamma Grid', 'Delta Forge']);
+  assert.equal(t.method, 'table');
+  const e = await api('POST', '/api/companies/listing/preview', { url: `${site.url}/listing-empty` });
+  assert.equal(e.companies.length, 0);
+  assert.ok(e.notes.length, 'an unreadable page is explained, not guessed');
+  await assert.rejects(() => api('POST', '/api/companies/listing/preview', { url: `${site.url}/nope` }), (x) => x.status === 400);
+  await assert.rejects(() => api('POST', '/api/companies/listing/import', { companies: [] }), (x) => x.status === 400);
+
+  // confirm: Northwind (name only) is new; Acme Robotics already exists (crawled earlier) so it is not researched twice
+  const imp = await api('POST', '/api/companies/listing/import', { url: p.page_url, companies: [{ name: 'Northwind Foundry' }, { name: 'Acme Robotics' }] });
+  assert.equal(imp.added, 1); assert.equal(imp.name_only, 1); assert.equal(imp.duplicates, 1);
+  const co = (await api('GET', '/api/companies?q=Northwind')).rows[0];
+  assert.equal(co.domain, null); assert.equal(co.website, null);
+  await waitFor(async () => finished(co.id), { label: 'northwind' });
+  const d = (await api('GET', `/api/companies/${co.id}`));
+  assert.equal(d.company.name, 'Northwind Foundry');
+  assert.equal(d.company.searches_used, 1, 'exactly one Serper request');
+  assert.equal(serper.queries.filter((q) => q.includes('Northwind Foundry')).length, 1);
+  assert.ok(!/site:\S*\.\S+ ?\)?$/.test(serper.queries.find((q) => q.includes('Northwind Foundry')).replace(/site:linkedin\.com\/(in|company)/g, '')), 'no site: filter without a website');
+  assert.match(d.company.linkedin_url, /linkedin\.com\/company\/northwind-foundry/);
+  const founders = d.people.filter((x) => ['founder', 'co_founder'].includes(x.category));
+  assert.deepEqual(founders.map((x) => x.full_name).sort(), ['Nora Wells', 'Omar Reyes']);
+  assert.equal(founders.find((x) => x.full_name === 'Nora Wells').linkedin_url, 'https://www.linkedin.com/in/nora-wells-nf');
+  assert.equal(founders.find((x) => x.full_name === 'Omar Reyes').linkedin_url, 'https://www.linkedin.com/in/omar-reyes-nf');
+  // importing the same listing again adds nothing
+  const again = await api('POST', '/api/companies/listing/import', { url: p.page_url, companies: [{ name: 'northwind foundry' }] });
+  assert.equal(again.added, 0);
+  // a name-only company exports/syncs cleanly
+  const exp = await fetch(`${base}/api/companies/export`, { headers: { cookie } });
+  assert.equal(exp.status, 200);
+});
