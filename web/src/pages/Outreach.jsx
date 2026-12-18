@@ -14,6 +14,18 @@ export default function Outreach() {
   const toast = useToast();
   const busyRef = useRef(false);
 
+  const [found, setFound] = useState(null);
+  useEffect(() => { api.get('/people?has_linkedin=yes&pageSize=1000&sort=full_name&dir=asc').then((r) => setFound(r.rows.filter((p) => p.employment !== 'former'))).catch(() => setFound([])); }, [q?.items?.length]);
+  // queue everyone listed, then start: the first profile opens inside the click so the browser allows the tab
+  const startWithFound = async () => {
+    if (!found?.length) return;
+    window.open(found[0].linkedin_url, '_blank', 'noopener');
+    setBusy(true);
+    try {
+      await api.post('/outreach/add', { ids: found.map((p) => p.id) });
+      setQ(await api.post('/outreach/start'));
+    } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
+  };
   const load = useCallback(async () => { try { setQ(await api.get('/outreach')); } catch (e) { toast(e.message, 'err'); } }, [toast]);
   useEffect(() => { load(); }, [load]);
 
@@ -57,6 +69,22 @@ export default function Outreach() {
     });
   }, [current, items, openProfile, call, toast]);
   const previous = () => call('/outreach/previous');
+  // move on to the next person in the list (whatever their state) and open their LinkedIn page in a new tab
+  const nextProfile = () => {
+    if (!current || busyRef.current) return;
+    const next = items[items.findIndex((i) => i.qid === current.qid) + 1];
+    if (!next) return;
+    openProfile(next);
+    call('/outreach/goto', { qid: next.qid });
+  };
+  const addGroup = async (filter, label) => {
+    setBusy(true);
+    try {
+      const r = await api.post('/outreach/add', { filter: { ...filter, has_linkedin: 'yes' } });
+      setQ(r.state);
+      toast(r.added ? `Added ${r.added} ${label} to the queue` : 'Nobody new to add — they may already be queued or contacted');
+    } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
+  };
   const paused = !!q?.paused;
   const togglePause = () => call('/outreach/pause', { paused: !paused }, (s) => toast(s.paused ? 'Outreach paused — nothing changes until you resume' : 'Resumed'));
 
@@ -80,7 +108,18 @@ export default function Outreach() {
     return (
       <>
         <PageHead title="Outreach workspace">Work through your queue one profile at a time. You send every connection request yourself.</PageHead>
-        <div className="card"><Empty icon={Users} title="Your outreach queue is empty" action={<Link className="btn primary" to="/people">Choose people to contact</Link>}>
+        {found?.length > 0 && (
+          <section className="card" style={{ marginBottom: 16 }}>
+            <div className="card-pad row" style={{ justifyContent: 'space-between', paddingBottom: 10 }}>
+              <div><h3>People with a LinkedIn profile ({found.length})</h3><div className="sub">Click a link to open the profile. Start outreach to go through them one by one with Next.</div></div>
+              <button className="btn primary" disabled={busy} onClick={startWithFound}>{busy ? <Spinner /> : <Play size={15} />}Start outreach with these {found.length}</button>
+            </div>
+            <div className="queue-list" style={{ maxHeight: 460 }}>{found.map((p, idx) => (
+              <div key={p.id} className="qi" style={{ cursor: 'default' }}><span className="n">{idx + 1}</span><div className="t"><b>{p.full_name}</b><span>{p.designation || '—'} · {p.company_name}</span></div><a className="btn sm" href={p.linkedin_url} target="_blank" rel="noreferrer"><Linkedin size={14} />Open profile ↗</a></div>
+            ))}</div>
+          </section>
+        )}
+        <div className="card"><Empty icon={Users} title="Your outreach queue is empty" action={<div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}><button className="btn primary" disabled={busy} onClick={() => addGroup({ group: 'founders' }, 'founders')}>{busy ? <Spinner /> : <Users size={15} />}Add all founders with a LinkedIn URL</button><button className="btn" disabled={busy} onClick={() => addGroup({}, 'people')}>Add everyone with a LinkedIn URL</button><Link className="btn" to="/people">Choose people myself</Link></div>}>
           In People, select the leads you want to contact and choose “Add to outreach queue”. They show up here in order.</Empty></div>
       </>
     );
@@ -147,6 +186,7 @@ export default function Outreach() {
                 <button className="btn primary lg" onClick={() => act('sent')} disabled={busy || paused}>{busy ? <Spinner /> : <Check size={18} />}Mark Sent &amp; Next <kbd style={{ color: 'inherit', background: 'rgba(0,0,0,.18)', borderColor: 'transparent' }}>Ctrl ⏎</kbd></button>
               </div>
               <div className="actions" style={{ marginTop: 12 }}>
+                <button className="btn" onClick={nextProfile} disabled={busy || paused || stats.position >= stats.total} title="Open the next person's LinkedIn page without marking this one"><SkipForward size={15} />Next profile ↗</button>
                 <button className="btn" onClick={previous} disabled={busy || paused || stats.position <= 1}><SkipBack size={15} />Previous <kbd>P</kbd></button>
                 <button className="btn" onClick={() => act('skipped')} disabled={busy || paused}><SkipForward size={15} />Skip <kbd>S</kbd></button>
                 <button className="btn" onClick={() => call('/outreach/remove', { qid: current.qid })} disabled={busy || paused}><XCircle size={15} />Remove from queue</button>
@@ -161,12 +201,12 @@ export default function Outreach() {
         </div>
 
         <section className="card">
-          <div className="card-pad" style={{ paddingBottom: 10 }}><h3>Queue</h3><div className="sub">Click a person to jump to them.</div></div>
+          <div className="card-pad" style={{ paddingBottom: 10 }}><h3>People to contact ({items.length})</h3><div className="sub">Name and LinkedIn URL. Click a row to jump to that person; “Next profile” opens the following one.</div></div>
           <div className="queue-list">
             {items.map((i, idx) => (
               <div key={i.qid} className={`qi ${i.qid === q.cursor ? 'cur' : ''}`} onClick={() => call('/outreach/goto', { qid: i.qid })}>
                 <span className="n">{idx + 1}</span>
-                <div className="t"><b>{i.full_name}</b><span>{i.designation || '—'} · {i.company_name}</span></div>
+                <div className="t"><b>{i.full_name}</b><span>{i.designation || '—'} · {i.company_name}</span>{i.linkedin_url ? <a className="mono" style={{ fontSize: 12, wordBreak: 'break-all' }} href={i.linkedin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{i.linkedin_url.replace(/^https?:\/\/(www\.)?/, '')}</a> : <span className="muted">No LinkedIn URL</span>}</div>
                 <Chip tone={STATE[i.state][1]}>{STATE[i.state][0]}</Chip>
               </div>
             ))}

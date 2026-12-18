@@ -70,20 +70,31 @@ export function buildRouter() {
   // ===================== companies =====================
   r.post('/companies/import', upload.single('file'), wrap(async (req, res) => {
     let list = [];
+    const names = [];
     if (req.file) {
       const rows = await rowsFromFile(req.file);
       list = urlsFromRows(rows);
       if (!list.length) return res.status(400).json({ error: 'No website column found. Use a column headed "website" or "url", or one containing URLs.' });
     } else {
       const b = req.body || {};
-      list = Array.isArray(b.urls) ? b.urls : String(b.text || '').split(/[\s,;]+/);
+      if (Array.isArray(b.urls)) list = b.urls;
+      else {
+        // one entry per line: a line made only of web addresses is split into those addresses; any other line is a COMPANY NAME (researched without a website)
+        for (const line of String(b.text || '').split(/\r?\n/)) {
+          const t = line.trim();
+          if (!t) continue;
+          const toks = t.split(/[\s,;]+/).filter(Boolean);
+          const looksName = !/:\/\/|@/.test(t) && !toks.some((k) => /\.[a-z]{2,}/i.test(k)) && t.length >= 2 && t.length <= 70 && /\p{L}/u.test(t);
+          if (looksName) names.push({ name: t.replace(/^[-*•\d.)\s]+(?=\p{L})/u, '') }); else list.push(...toks);
+        }
+      }
     }
     if (list.length > 100000) return res.status(400).json({ error: 'Too many URLs in one import (max 100,000).' });
     // A pasted address that is a PAGE LISTING MANY COMPANIES (e.g. an investor's portfolio) is not itself a company: read the companies from it
     // and research those. Only pages with a path are probed, and only when most listed items link out to their own website (team pages do not).
     const listings = [];
     if (!req.file && list.length <= 5) {
-      const limit = Math.min(1000, Math.max(1, parseInt(req.body?.limit, 10) || 25));
+      const limit = Math.min(1000, Math.max(1, parseInt(req.body?.limit, 10) || 1000)); // default: every company on the page
       for (const raw of [...list]) {
         let path = '';
         try { const u = new URL(/^[a-z]+:\/\//i.test(String(raw).trim()) ? String(raw).trim() : 'https://' + String(raw).trim()); path = u.pathname.replace(/\/+$/, '') + u.search; } catch { continue; }
@@ -100,7 +111,8 @@ export function buildRouter() {
       }
     }
     const base = list.length ? await importUrls(list) : { received: 0, added: 0, duplicates: 0, invalid: 0, invalid_examples: [] };
-    res.json({ ...base, added: base.added + listings.reduce((n, l) => n + l.added, 0), listings });
+    const byName = names.length ? await importListing(names, null) : { added: 0, duplicates: 0, name_only: 0 };
+    res.json({ ...base, added: base.added + byName.added + listings.reduce((n, l) => n + l.added, 0), duplicates: base.duplicates + byName.duplicates, name_only: byName.name_only, listings });
   }));
 
   // Read company names from a listing page (nothing is saved and no search is made until the user confirms the import)
@@ -137,7 +149,7 @@ export function buildRouter() {
 
   r.get('/companies', wrap(async (req, res) => {
     const { q, status, sort = 'created', dir = 'desc' } = req.query;
-    const page = Math.max(1, intParam(req.query.page, 1)), size = Math.min(200, intParam(req.query.pageSize, 25));
+    const page = Math.max(1, intParam(req.query.page, 1)), size = Math.min(1000, intParam(req.query.pageSize, 25));
     const w = [], p = [];
     if (q) { p.push(`%${q}%`); w.push(`(name ILIKE $${p.length} OR domain ILIKE $${p.length})`); }
     if (status) { p.push(status); w.push(`status = $${p.length}`); }
@@ -191,7 +203,7 @@ export function buildRouter() {
   // ===================== people =====================
   r.get('/people', wrap(async (req, res) => {
     const { where, params } = peopleWhere(req.query);
-    const page = Math.max(1, intParam(req.query.page, 1)), size = Math.min(200, intParam(req.query.pageSize, 25));
+    const page = Math.max(1, intParam(req.query.page, 1)), size = Math.min(1000, intParam(req.query.pageSize, 25));
     const total = (await one(`SELECT count(*)::int AS n FROM people p JOIN companies c ON c.id=p.company_id ${where}`, params)).n;
     const rows = await query(`${PEOPLE_SELECT} ${where} ${peopleOrder(req.query.sort, req.query.dir)} LIMIT ${size} OFFSET ${(page - 1) * size}`, params);
     res.json({ rows, total, page, pageSize: size });

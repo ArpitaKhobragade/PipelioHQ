@@ -14,7 +14,7 @@ function AddPanel({ onAdded }) {
   const [listUrl, setListUrl] = useState('');
   const [preview, setPreview] = useState(null);
   const [pick, setPick] = useState(new Set());
-  const [limit, setLimit] = useState('25');
+  const [limit, setLimit] = useState('all');
   const [note, setNote] = useState(null);
   const [auto, setAuto] = useState(null);
   const [text, setText] = useState('');
@@ -40,7 +40,7 @@ function AddPanel({ onAdded }) {
   const runAll = async () => {
     setBusy(true); setPreview(null); setAuto(null);
     try {
-      const r = await api.post('/companies/listing/research', { url: listUrl, limit: limit === 'all' ? 1000 : Number(limit) || 25 });
+      const r = await api.post('/companies/listing/research', { url: listUrl, limit: limit === 'all' ? 1000 : Number(limit) || 1000 });
       setAuto(r); setResult(r);
       toast(`${r.added} compan${r.added === 1 ? 'y' : 'ies'} queued for research${r.duplicates ? `, ${r.duplicates} already existed` : ''}`, r.added ? 'ok' : 'err');
       if (r.added) onAdded();
@@ -63,7 +63,7 @@ function AddPanel({ onAdded }) {
   return (
     <section className="card card-pad" style={{ marginBottom: 16 }}>
       <div className="section-title">
-        <div><h3>Add companies</h3><div className="sub">Duplicates (same domain) are detected and skipped automatically.</div></div>
+        <div><h3>Add companies</h3><div className="sub">Duplicates (same domain or same name) are detected and skipped automatically. A company name without a website is researched from the search alone.</div></div>
         <div className="seg">
           <button className={mode === 'paste' ? 'on' : ''} onClick={() => setMode('paste')}><ListPlus size={14} />Paste URLs</button>
           <button className={mode === 'file' ? 'on' : ''} onClick={() => setMode('file')}><FileSpreadsheet size={14} />Upload CSV / Excel</button>
@@ -74,7 +74,7 @@ function AddPanel({ onAdded }) {
         <div className="stack" style={{ gap: 12 }}>
           <div className="row" style={{ alignItems: 'flex-end' }}>
             <label className="field" style={{ flex: 1 }}>Page that lists companies<input type="url" value={listUrl} onChange={(e) => setListUrl(e.target.value)} placeholder="https://example.com/our-portfolio" onKeyDown={(e) => e.key === 'Enter' && listUrl.trim() && !busy && runAll()} /></label>
-            <label className="field" style={{ width: 150 }}>Companies to research<select value={limit} onChange={(e) => setLimit(e.target.value)}>{['10', '25', '50', '100', '250', 'all'].map((v) => <option key={v} value={v}>{v === 'all' ? 'All of them' : `First ${v}`}</option>)}</select></label>
+            <label className="field" style={{ width: 150 }}>Companies to research<select value={limit} onChange={(e) => setLimit(e.target.value)}>{['all', '10', '25', '50', '100', '250'].map((v) => <option key={v} value={v}>{v === 'all' ? 'All companies' : `First ${v}`}</option>)}</select></label>
             <button className="btn primary" disabled={busy || !listUrl.trim()} onClick={runAll} style={{ height: 40 }}>{busy && !preview ? <Spinner /> : <Search size={16} />}Find founders & LinkedIn</button>
             <button className="btn" disabled={busy || !listUrl.trim()} onClick={readListing} style={{ height: 40 }}>Preview list first</button>
           </div>
@@ -99,7 +99,7 @@ function AddPanel({ onAdded }) {
         </div>
       ) : mode === 'paste' ? (
         <div className="row" style={{ alignItems: 'stretch' }}>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={'One company website per line — or the address of a page that lists many companies (it is detected automatically)\nacme.com\nhttps://seedcamp.com/our-companies/'} style={{ minHeight: 92 }} aria-label="Company websites" />
+          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={'One per line: a company website, a company NAME, or the address of a page that lists many companies (detected automatically)\nacme.com\nGlobex Labs\nhttps://seedcamp.com/our-companies/'} style={{ minHeight: 92 }} aria-label="Company websites" />
           <button className="btn primary" disabled={busy || !text.trim()} onClick={submitText} style={{ alignSelf: 'flex-end', height: 40 }}>{busy ? <Spinner /> : <Plus size={16} />}Research</button>
         </div>
       ) : (
@@ -190,7 +190,7 @@ export default function Companies() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(25);
+  const [size, setSize] = useState(1000);
   const [sort, setSort] = useState({ key: 'created', dir: 'desc' });
   const [sel, setSel] = useState(new Set());
   const [open, setOpen] = useState(null);

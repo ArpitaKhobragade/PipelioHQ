@@ -137,7 +137,7 @@ export function Pager({ page, pageSize, total, onPage, onSize }) {
       <div className="row">
         {onSize && (
           <select value={pageSize} onChange={(e) => onSize(Number(e.target.value))} aria-label="Rows per page">
-            {[25, 50, 100, 200].map((n) => <option key={n} value={n}>{n} / page</option>)}
+            {[25, 50, 100, 200, 500, 1000].map((n) => <option key={n} value={n}>{n === 1000 ? 'All (up to 1000)' : `${n} / page`}</option>)}
           </select>
         )}
         <button className="btn sm" disabled={page <= 1} onClick={() => onPage(1)}>«</button>

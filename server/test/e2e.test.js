@@ -105,7 +105,7 @@ test('google: OAuth connect + create spreadsheet', async () => {
 });
 
 test('import: text URLs, duplicates, invalid entries, CSV upload', async () => {
-  const r = await api('POST', '/api/companies/import', { text: `${site.url}\n${site.url}/\nnot-a-url\nftp://bad.example.com\nhttp://127.0.0.1:1\n` });
+  const r = await api('POST', '/api/companies/import', { text: `${site.url}\n${site.url}/\n###\nftp://bad.example.com\nhttp://127.0.0.1:1\n` });
   assert.equal(r.added, 2);
   assert.equal(r.duplicates, 1);
   assert.equal(r.invalid, 2);
@@ -495,4 +495,33 @@ test('a company list spread over several pages is read in full', async () => {
   assert.equal(p.companies.length, 15, 'all three pages were read');
   assert.ok(p.notes.some((n) => /3 pages/.test(n)));
   assert.equal(p.companies[0].name, 'Paged Co A'); assert.equal(p.companies[14].name, 'Paged Co O');
+});
+
+test('by default every company on a listing page is imported (no hidden cap) and lists can show all rows', async () => {
+  const r = await api('POST', '/api/companies/listing/research', { url: `${site.url}/listing-paged?page=1` });
+  assert.equal(r.found, 15); assert.equal(r.requested, 15); assert.equal(r.added, 15); assert.equal(r.not_imported_over_limit, 0);
+  const all = await api('GET', '/api/companies?pageSize=1000');
+  assert.equal(all.pageSize, 1000);
+  assert.ok(all.rows.length >= 15);
+  assert.equal((await api('GET', '/api/people?pageSize=1000')).pageSize, 1000);
+});
+
+test('several companies can be requested by NAME (one per line) without any website', async () => {
+  const r = await api('POST', '/api/companies/import', { text: 'Northwind Foundry\n1. Quill Labs\nOrbit Pay Ltd\n\n' });
+  assert.equal(r.name_only, 2, 'Northwind already exists as a company; the other two are new');
+  assert.equal(r.duplicates, 1);
+  assert.equal(r.added, 2);
+  const rows = (await api('GET', '/api/companies?pageSize=1000')).rows;
+  const q = rows.find((c) => c.name === 'Quill Labs');
+  assert.ok(q && q.domain === null && q.website === null, 'numbering is stripped and no website is invented');
+  await waitFor(async () => finished(q.id), { label: 'quill' });
+  await waitFor(async () => (await api('GET', '/api/companies?pageSize=1000')).rows.filter((c) => ['Quill Labs', 'Orbit Pay Ltd'].includes(c.name)).every((c) => ['completed', 'partial', 'failed'].includes(c.status)), { label: 'orbit' });
+  assert.equal(serper.queries.filter((x) => x.includes('Quill Labs')).length, 1);
+  assert.equal(serper.queries.filter((x) => x.includes('Orbit Pay Ltd')).length, 1, 'one search per new company');
+});
+
+test('outreach: all founders with a LinkedIn URL can be queued in one call, and the list carries name + URL', async () => {
+  const r = await api('POST', '/api/outreach/add', { filter: { group: 'founders', has_linkedin: 'yes' } });
+  assert.ok(r.state.items.every((i) => i.full_name && i.linkedin_url), 'only people with a LinkedIn URL were queued');
+  assert.ok(r.state.items.length >= 1 && r.added >= 1);
 });

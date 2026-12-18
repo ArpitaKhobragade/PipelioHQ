@@ -108,7 +108,7 @@ export default function People() {
   const [f, setF] = useState({ ...EMPTY_FILTERS, company_id: sp.get('company_id') || '' });
   const [showF, setShowF] = useState(!!sp.get('company_id'));
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(25);
+  const [size, setSize] = useState(1000);
   const [sort, setSort] = useState({ key: 'date', dir: 'desc' });
   const [data, setData] = useState({ rows: [], total: 0 });
   const [loading, setLoading] = useState(true);
