@@ -150,19 +150,40 @@ export function titleNamesOtherCompany(title, ownNames, isRoleLike = () => false
   return segs.some((s) => s && !own(s) && !DEPT.test(s) && !isRoleLike(s));
 }
 
-function companyNameFrom($, ld, domain) {
+const NAME_GENERIC = /^(home|homepage|welcome|index|official site|official website|website|untitled|just a moment|attention required|access denied|403 forbidden|404|coming soon|under construction|loading)\b/i;
+/**
+ * The company's real name, read from the website itself (structured data, og:site_name, title, headings, logo alt text, copyright line).
+ * A name derived only from the domain ("aforecapital.com" → "Aforecapital") is the LAST resort and is labelled as such.
+ */
+export function companyNameFrom($, ld, domain) {
+  const label = normText(String(domain).split('.')[0]).replace(/ /g, '');
+  const compat = (p) => { const n = normText(p).replace(/ /g, ''); return n.length >= 3 && label.length >= 3 && (n.includes(label) || (label.includes(n) && n.length >= 4)); };
+  const clean = (p) => cleanText(String(p || '').replace(/^[©\s]+|\s+$/g, ''), 120);
+  const okName = (p) => { const t = clean(p); return t.length >= 2 && t.length <= 60 && t.split(/\s+/).length <= 6 && !NAME_GENERIC.test(t) && /[a-z]/i.test(t) && !/^https?:|@/.test(t); };
+  const segs = (t) => String(t || '').split(/\s[|\-–—:·•]\s|\s[|·•]\s/).map((p) => p.trim()).filter(Boolean);
+  const cands = []; // [name, source, trusted] in priority order
   const org = ld.find((n) => hasType(n, /Organization|Corporation|LocalBusiness|Company/i) && n.name);
-  if (org) return { name: cleanText(org.name, 120), source: 'jsonld' };
-  const og = $('meta[property="og:site_name"]').attr('content') || $('meta[name="application-name"]').attr('content');
-  if (og && cleanText(og).length > 1) return { name: cleanText(og, 120), source: 'og:site_name' };
-  const title = cleanText($('title').first().text(), 200);
-  const label = domain.split('.')[0].toLowerCase();
-  if (title) {
-    const parts = title.split(/\s[|\-–—:·]\s|\s[|·]\s/).map((p) => p.trim()).filter(Boolean);
-    const hit = parts.find((p) => normText(p).replace(/ /g, '').includes(label));
-    if (hit) return { name: hit, source: 'title' };
-  }
-  return { name: titleCase(label.replace(/-/g, ' ')), source: 'domain' };
+  if (org) cands.push([clean(org.name), 'jsonld', true]);
+  const site = ld.find((n) => hasType(n, /^WebSite$/i) && n.name);
+  if (site) cands.push([clean(site.name), 'jsonld', true]);
+  for (const v of [$('meta[property="og:site_name"]').attr('content'), $('meta[name="application-name"]').attr('content')]) if (v) cands.push([clean(v), 'og:site_name', true]);
+  for (const p of segs($('title').first().text())) cands.push([p, 'title', false]);
+  for (const p of segs($('meta[property="og:title"]').attr('content'))) cands.push([p, 'og:title', false]);
+  const cr = ($('footer').text() || $('body').text()).replace(/\s+/g, ' ').match(/(?:©|\(c\)|copyright)\s*(?:\d{4}(?:\s*[-–]\s*\d{4})?)?\s*,?\s*([A-Z][\w&.'’-]*(?:\s+[A-Z&][\w&.'’-]*){0,4})/);
+  if (cr) cands.push([cr[1].split(/\.\s/)[0].replace(/\s+all\s+rights.*$/i, '').replace(/\.$/, ''), 'copyright', false]);
+  $('header img[alt], nav img[alt], a[href="/"] img[alt], img[alt*="logo" i]').slice(0, 6).each((_, e) => cands.push([$(e).attr('alt').replace(/\s*logo\s*$/i, '').replace(/^logo( of)?\s*/i, ''), 'logo', false]));
+  for (const h of $('h1').slice(0, 2).toArray()) cands.push([$(h).text(), 'heading', false]);
+  // 1) a candidate that clearly matches the domain; 2) a trusted explicit site name; 3) the domain itself (last resort)
+  const match = cands.find(([n]) => okName(n) && compat(n));
+  if (match) return { name: clean(match[0]), source: match[1] };
+  const trusted = cands.find(([n, , t]) => t && okName(n));
+  if (trusted) return { name: clean(trusted[0]), source: trusted[1] };
+  // abbreviated domains (qleaf.com for Quantum Leaf): a short logo / copyright / title name still beats a guess from the address
+  const short = (n) => okName(n) && n.split(/\s+/).length <= 4;
+  const firstTitle = cands.find(([, src]) => src === 'title');
+  const weak = cands.find(([n, src]) => src === 'logo' && short(n)) || cands.find(([n, src]) => src === 'copyright' && short(n)) || (firstTitle && short(firstTitle[0]) ? firstTitle : null);
+  if (weak) return { name: clean(weak[0]), source: weak[1] };
+  return { name: titleCase(String(domain).split('.')[0].replace(/-/g, ' ')), source: 'domain' };
 }
 
 function extractFacts(text, ld, $) {

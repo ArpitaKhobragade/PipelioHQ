@@ -66,7 +66,7 @@ export async function processCompany(id) {
       errors.search = e.message;
     }
   }
-  await query(`UPDATE companies SET search_query=$2, search_status=$3, search_results=$4, searches_used=searches_used+$5, updated_at=now() WHERE id=$1`, [id, q, searchStatus, resultCount, requests]);
+  await query(`UPDATE companies SET search_query=$2, search_status=$3, search_results=$4, searches_used=searches_used+$5, searched_name=$6, updated_at=now() WHERE id=$1`, [id, q, searchStatus, resultCount, requests, q ? (co.name || co.domain) : null]);
 
   // ---- 3. extract everything we can from that one response and from the crawled pages ----
   await setStage(id, 'extracting', 60);

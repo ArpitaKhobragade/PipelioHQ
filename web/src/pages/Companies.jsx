@@ -14,6 +14,8 @@ function AddPanel({ onAdded }) {
   const [listUrl, setListUrl] = useState('');
   const [preview, setPreview] = useState(null);
   const [pick, setPick] = useState(new Set());
+  const [limit, setLimit] = useState('25');
+  const [auto, setAuto] = useState(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
@@ -32,6 +34,15 @@ function AddPanel({ onAdded }) {
   const readListing = async () => {
     setBusy(true); setPreview(null);
     try { const p = await api.post('/companies/listing/preview', { url: listUrl }); setPreview(p); setPick(new Set(p.companies.map((_, i) => i))); } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
+  };
+  const runAll = async () => {
+    setBusy(true); setPreview(null); setAuto(null);
+    try {
+      const r = await api.post('/companies/listing/research', { url: listUrl, limit: limit === 'all' ? 1000 : Number(limit) || 25 });
+      setAuto(r); setResult(r);
+      toast(`${r.added} compan${r.added === 1 ? 'y' : 'ies'} queued for research${r.duplicates ? `, ${r.duplicates} already existed` : ''}`, r.added ? 'ok' : 'err');
+      if (r.added) onAdded();
+    } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
   };
   const importListing = async () => {
     setBusy(true);
@@ -60,10 +71,13 @@ function AddPanel({ onAdded }) {
       {mode === 'listing' ? (
         <div className="stack" style={{ gap: 12 }}>
           <div className="row" style={{ alignItems: 'flex-end' }}>
-            <label className="field" style={{ flex: 1 }}>Page that lists companies<input type="url" value={listUrl} onChange={(e) => setListUrl(e.target.value)} placeholder="https://example.com/our-portfolio" onKeyDown={(e) => e.key === 'Enter' && listUrl.trim() && !busy && readListing()} /></label>
-            <button className="btn primary" disabled={busy || !listUrl.trim()} onClick={readListing} style={{ height: 40 }}>{busy && !preview ? <Spinner /> : <Search size={16} />}Read companies</button>
+            <label className="field" style={{ flex: 1 }}>Page that lists companies<input type="url" value={listUrl} onChange={(e) => setListUrl(e.target.value)} placeholder="https://example.com/our-portfolio" onKeyDown={(e) => e.key === 'Enter' && listUrl.trim() && !busy && runAll()} /></label>
+            <label className="field" style={{ width: 150 }}>Companies to research<select value={limit} onChange={(e) => setLimit(e.target.value)}>{['10', '25', '50', '100', '250', 'all'].map((v) => <option key={v} value={v}>{v === 'all' ? 'All of them' : `First ${v}`}</option>)}</select></label>
+            <button className="btn primary" disabled={busy || !listUrl.trim()} onClick={runAll} style={{ height: 40 }}>{busy && !preview ? <Spinner /> : <Search size={16} />}Find founders & LinkedIn</button>
+            <button className="btn" disabled={busy || !listUrl.trim()} onClick={readListing} style={{ height: 40 }}>Preview list first</button>
           </div>
-          <div className="sub">The page is read once; nothing is researched until you confirm. Each company you import then uses <b>one Serper request</b> to find its founders, co-founders and LinkedIn profiles.</div>
+          <div className="sub">Paste a page that lists many companies — no individual websites needed. Every company found gets <b>one Serper request</b> to find its founders, co-founders and LinkedIn profiles, so the number you choose above is the number of credits used. Prefer to check the list first? Use “Preview list first”.</div>
+          {auto && <div className="notice"><CheckCircle2 size={16} /><span>Read <b>{auto.found}</b> compan{auto.found === 1 ? 'y' : 'ies'} on “{auto.title || 'the page'}” and queued <b>{auto.added}</b> for research{auto.not_imported_over_limit ? ` (${auto.not_imported_over_limit} more not imported — raise the limit to include them)` : ''}. They are researched in the background (about one per few seconds); watch the progress below, then open <Link to="/people?group=founders"><b>People → Founders</b></Link> for names and LinkedIn URLs.</span></div>}
           {preview && (
             <div className="stack" style={{ gap: 10 }}>
               <div className="notice"><CheckCircle2 size={16} /><span>Found <b>{preview.companies.length}</b> compan{preview.companies.length === 1 ? 'y' : 'ies'} on “{preview.title || preview.page_url}” ({preview.method || 'no clear list'}); {preview.with_website} link to a website. Untick anything that is not a company.</span></div>
@@ -139,6 +153,7 @@ function Detail({ id, onClose, onChanged }) {
           <div className="stat"><b>{rp.current ?? 0} / {rp.former ?? 0}</b><span>current / former</span></div>
         </div>
         <dl className="kv">
+          <dt>Company name searched</dt><dd><b>{c.searched_name || <span className="muted">Not searched yet</span>}</b> <span className="muted">{c.name_source ? `(${{ jsonld: "read from the website's structured data", "og:site_name": "read from the website's site name", title: "read from the page title", "og:title": "read from the page title", copyright: "read from the copyright line", logo: "read from the logo", heading: "read from the main heading", domain: "guessed from the web address — the site did not state its name", listing: "from the listing page" }[c.name_source] || c.name_source})` : ""}</span></dd>
           <dt>Serper requests</dt><dd><b>{c.searches_used ?? 0}</b> <span className="muted">(actual HTTP requests for this company; cached re-runs add none)</span></dd>
           <dt>Search response</dt><dd>{{ ok: 'Fresh response from Serper', cached: 'Reused the saved response (no request)', failed: 'Failed — see the error above', not_configured: 'Serper is not configured' }[c.search_status] || <span className="muted">Not run yet</span>}{c.search_results != null && c.search_status && c.search_status !== 'failed' ? <span className="muted"> · {c.search_results} results</span> : null}</dd>
           <dt>Website pages crawled</dt><dd>{(c.pages || []).length}</dd>
@@ -251,7 +266,8 @@ export default function Companies() {
                 {loading ? <SkeletonRows cols={8} /> : list.rows.map((c) => (
                   <tr key={c.id} className={`clickable ${sel.has(c.id) ? 'sel' : ''}`} onClick={() => setOpen(c.id)}>
                     <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Select ${c.name || c.domain}`} /></td>
-                    <td><div className="name">{c.name || c.domain}</div><div className="sub"><Globe size={11} /> {c.domain || "name only — no website"}</div></td>
+                    <td><div className="name">{c.name || c.domain}</div><div className="sub"><Globe size={11} /> {c.domain || "name only — no website"}</div>
+                    {c.searched_name ? <div className="sub" title={c.name_source === "domain" ? "The website did not state its name, so the name was taken from the web address" : "Company name read from the website"}>Searched for: <b>{c.searched_name}</b>{c.name_source === "domain" ? <span className="muted"> (from web address)</span> : null}</div> : null}</td>
                     <td>
                       <Chip tone={STATUS[c.status]?.[1]}>{c.status === 'processing' && <Spinner size={11} />}{STATUS[c.status]?.[0]}</Chip>
                       {c.status === 'processing' && <div className="bar thin" style={{ marginTop: 5 }}><i style={{ width: `${c.progress}%` }} /></div>}

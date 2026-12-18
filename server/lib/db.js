@@ -58,6 +58,7 @@ ALTER TABLE companies ADD COLUMN IF NOT EXISTS discover_request JSONB;
 ALTER TABLE companies ALTER COLUMN domain DROP NOT NULL;
 ALTER TABLE companies ALTER COLUMN website DROP NOT NULL;
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS source_url TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS searched_name TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS companies_name_only_uq ON companies (lower(name)) WHERE domain IS NULL;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS email_checked_at TIMESTAMPTZ;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS lookup_done BOOLEAN DEFAULT false;

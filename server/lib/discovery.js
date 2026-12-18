@@ -214,7 +214,7 @@ export function buildCompanyQuery(co) {
   const domain = String(co.domain || '').replace(/^www\./, '').replace(/:\d+$/, '');
   const label = domain.split('.')[0];
   const name = (co.name || '').trim();
-  const ident = domain && name && normText(name) !== normText(label) ? `("${name}" OR "${domain}")` : `"${name || domain}"`;
+  const ident = domain && name ? `("${name}" OR "${domain}")` : `"${name || domain}"`; // the domain is always included so results stay tied to THIS website's company
   return `${ident} (founder OR "co-founder" OR CEO OR CTO OR director OR head OR HR OR recruiter OR engineer OR team OR leadership) (site:linkedin.com/in OR site:linkedin.com/company${domain ? ` OR site:${domain}` : ''})`;
 }
 

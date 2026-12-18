@@ -88,6 +88,18 @@ export function buildRouter() {
     if (!url) return res.status(400).json({ error: 'Enter the address of the page that lists the companies.' });
     try { res.json(await extractListing(url)); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   }));
+  // One step: read the page, import every company found (up to `limit`) and queue each for research (one Serper request per company).
+  r.post('/companies/listing/research', wrap(async (req, res) => {
+    const url = String(req.body?.url || '').trim();
+    if (!url) return res.status(400).json({ error: 'Enter the address of the page that lists the companies.' });
+    const limit = Math.min(1000, Math.max(1, parseInt(req.body?.limit, 10) || 1000));
+    let page;
+    try { page = await extractListing(url); } catch (e) { return res.status(e.status || 500).json({ error: e.message }); }
+    if (!page.companies.length) return res.status(422).json({ error: page.notes[0] || 'No companies were found on that page.', notes: page.notes });
+    const chosen = page.companies.slice(0, limit);
+    const out = await importListing(chosen, page.page_url);
+    res.json({ ...out, found: page.companies.length, requested: chosen.length, not_imported_over_limit: page.companies.length - chosen.length, title: page.title, method: page.method, notes: page.notes });
+  }));
   r.post('/companies/listing/import', wrap(async (req, res) => {
     const list = req.body?.companies;
     if (!Array.isArray(list) || !list.length) return res.status(400).json({ error: 'Select at least one company to import.' });
@@ -111,7 +123,7 @@ export function buildRouter() {
     const where = w.length ? 'WHERE ' + w.join(' AND ') : '';
     const col = { name: 'name', status: 'status', people: 'people_count', followers: 'linkedin_followers', created: 'created_at', industry: 'industry' }[sort] || 'created_at';
     const total = (await one(`SELECT count(*)::int AS n FROM companies ${where}`, p)).n;
-    const rows = await query(`SELECT id,domain,website,name,industry,location,size,founded_year,linkedin_url,linkedin_followers,status,stage,progress,error,people_count,searches_used,search_status,last_researched_at,attempts,created_at,finished_at, ${REPORT_SQL}
+    const rows = await query(`SELECT id,domain,website,name,industry,location,size,founded_year,linkedin_url,linkedin_followers,status,stage,progress,error,people_count,searches_used,search_status,searched_name,name_source,last_researched_at,attempts,created_at,finished_at, ${REPORT_SQL}
       FROM companies ${where} ORDER BY ${col} ${String(dir).toLowerCase() === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, id DESC LIMIT ${size} OFFSET ${(page - 1) * size}`, p);
     res.json({ rows, total, page, pageSize: size });
   }));

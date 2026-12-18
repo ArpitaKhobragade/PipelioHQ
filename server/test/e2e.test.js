@@ -459,3 +459,18 @@ test('listing page: companies are read from a page, confirmed, then each is rese
   const exp = await fetch(`${base}/api/companies/export`, { headers: { cookie } });
   assert.equal(exp.status, 200);
 });
+
+test('listing page, one step: every company found is imported and queued (up to the limit) with no website needed from the user', async () => {
+  const before = serper.queries.length;
+  const r = await api('POST', '/api/companies/listing/research', { url: `${site.url}/listing-table`, limit: 3 });
+  assert.equal(r.found, 4); assert.equal(r.requested, 3); assert.equal(r.added, 3); assert.equal(r.not_imported_over_limit, 1);
+  assert.equal(r.with_website + r.name_only, 3);
+  const rows = (await api('GET', '/api/companies?q=&pageSize=50')).rows.filter((c) => ['Alpha Dynamics', 'Beta Works', 'Gamma Grid', 'Delta Forge'].includes(c.name));
+  assert.deepEqual(rows.map((c) => c.name).sort(), ['Alpha Dynamics', 'Beta Works', 'Gamma Grid']);
+  for (const c of rows) await waitFor(async () => finished(c.id), { label: c.name, timeout: 60000 });
+  assert.equal(serper.queries.length - before, 3, 'exactly one search per imported company');
+  const done = (await api('GET', '/api/companies?pageSize=50')).rows.filter((c) => ['Alpha Dynamics', 'Beta Works', 'Gamma Grid'].includes(c.name));
+  assert.ok(done.every((c) => c.searched_name === c.name), 'the list shows which company name was searched');
+  await assert.rejects(() => api('POST', '/api/companies/listing/research', { url: `${site.url}/listing-empty` }), (e) => e.status === 422);
+  await assert.rejects(() => api('POST', '/api/companies/listing/research', { url: '' }), (e) => e.status === 400);
+});

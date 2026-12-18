@@ -6,7 +6,8 @@ import { validateAi } from '../lib/ai.js';
 import { parseLinkedInResult, companyMatch, mergeEmployment, buildCompanyQuery, extractCompanyFromResults } from '../lib/discovery.js';
 import { buildMatcher, classify } from '../lib/roles.js';
 import { normalizeWebsite, normLinkedinProfile, parseCount } from '../lib/util.js';
-import { looksLikeName, titleNamesOtherCompany } from '../lib/crawler.js';
+import { looksLikeName, titleNamesOtherCompany, companyNameFrom } from '../lib/crawler.js';
+import * as cheerio from 'cheerio';
 import { assertPublicHost } from '../lib/http.js';
 
 const roles = [{ label: 'CEO', keywords: 'ceo', enabled: true, grp: 'exec' }, { label: 'Recruiter', keywords: 'recruiter', enabled: true, grp: 'recruit' }, { label: 'Founder', keywords: 'founder,co-founder', enabled: true, grp: 'founder' }];
@@ -150,4 +151,18 @@ test('listing: cards with per-item category classes and a screen-reader "Link to
   assert.deepEqual(r.companies.map((c) => c.name), ['Vaire', 'Freqens', 'Cofide', 'Botika', 'Enapi', 'Kelvin']);
   assert.equal(r.companies[0].website, 'http://vaire.co');
   assert.equal(validName("Link to Vaire's website"), null);
+});
+
+test('company name is read from the website, not just the domain', () => {
+  const nm = (html, domain) => companyNameFrom(cheerio.load(html), [], domain);
+  assert.deepEqual(nm('<html><head><title>Afore Capital | Pre-seed venture capital</title></head></html>', 'afore.vc'), { name: 'Afore Capital', source: 'title' });
+  assert.equal(nm('<html><head><meta property="og:site_name" content="Northstar Robotics Inc"><title>Home</title></head></html>', 'nsr.io').name, 'Northstar Robotics Inc', 'an explicit site name beats the domain');
+  assert.equal(nm('<html><head><title>Welcome</title></head><body><header><a href="/"><img alt="Quantum Leaf logo" src="x.png"></a></header></body></html>', 'qleaf.com').name, 'Quantum Leaf');
+  assert.equal(nm('<html><head><title>Home</title></head><body><footer>© 2025 Brightside Labs. All rights reserved.</footer></body></html>', 'bsl.io').name, 'Brightside Labs');
+  assert.deepEqual(nm('<html><head><title>Home</title></head><body><p>hi</p></body></html>', 'aforecapital.com'), { name: 'Aforecapital', source: 'domain' }, 'the domain is the last resort and is labelled as such');
+});
+
+test('the query always carries the domain together with the real name', () => {
+  const q = buildCompanyQuery({ name: 'AFORE', domain: 'afore.io' });
+  assert.ok(q.startsWith('("AFORE" OR "afore.io")'));
 });
