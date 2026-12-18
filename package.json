@@ -1,0 +1,26 @@
+{
+  "name": "founderfinder-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Company intelligence, people discovery and LinkedIn outreach workspace",
+  "scripts": {
+    "dev": "node --watch server/index.js",
+    "dev:web": "npm --prefix web run dev",
+    "build": "npm --prefix web install --no-audit --no-fund && npm --prefix web run build",
+    "start": "node server/index.js",
+    "test": "node --test --test-concurrency=1 \"server/test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "cheerio": "^1.2.0",
+    "csv-parse": "^7.0.3",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "pg": "^8.23.1",
+    "read-excel-file": "^9.3.29"
+  }
+}
